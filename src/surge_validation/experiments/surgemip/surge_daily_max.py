@@ -2,7 +2,6 @@
 = SURGEMIP daily max surge comparison =
 """
 import logging
-from collections import OrderedDict
 from pathlib import Path
 
 from cartopy.crs import Robinson
@@ -29,12 +28,13 @@ def fc(station_dict=default_params.station_dict,
     st_s = f"{st_date:%Y%m%d%H}"
     en_s = f"{en_date:%Y%m%d%H}"
 
-    label = f"{exp_id}_{st_s}_{en_s}_V2"
+    label = f"{exp_id}_{st_s}_{en_s}_V3"
     img_dir = Path(f"data/plots/surgemip/{label}")
 
     exp_id_to_path = {
         "ECCC_GDSPS (Surge)": inp_data_root / "merged_ECCC_GDSPS_2013-2018.dat",
         "UND-ANL_GADCIRC-btp (Surge)": inp_data_root / "merged_UND-ANL_GADCIRC-btp_2013-2018.dat",
+        "UND-ANL_GADCIRC-btp-CFSv2 (Surge)": inp_data_root / "merged_UND-ANL_GADCIRC-btp-CFSv2_2013-2018.dat",
         "GOOGLE-50KM (Surge)": inp_data_root / "merged_GOOGLE_50KM_PREDICTIONS_2013-2018.dat",
         "GTSM (Surge)": inp_data_root / "merged_GTSM_2013-2018.dat",
         "JRC (Surge)": inp_data_root / "merged_JRC_2013-2018.dat" # keep this last for consistency with the order of the other experiments
