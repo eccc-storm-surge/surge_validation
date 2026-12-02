@@ -16,7 +16,7 @@ from surge_validation.utils import log_utils
 from surge_validation.utils.io_utils.cleanup import cleanup_out_dir
 from surge_validation.config import default_params
 from surge_validation.maps import b2b_scores_scatter
-from surge_validation.maps.b2b_scores_scatter import plot_score_maps, save_scores_to_txt
+from surge_validation.maps.b2b_scores_scatter import plot_score_maps, plot_score_maps_vs_ref, save_scores_to_txt
 from surge_validation.plot_timeseries_per_station import compare_sims_timeseries_back2back, compare_sims_timeseries_one_plot_per_fc
 from surge_validation.surge_stats_entry import compare_n_simulations
 import numpy as np
@@ -192,6 +192,16 @@ def compare_forecast(station_dict=default_params.station_dict,
                                     score_ids=current_score_list,
                                     plot_params=options)
             future_list.append(fut)
+
+            # maps relative to a reference, enabled by the "b2b_ref_label" option
+            if options.get("b2b_ref_label") is not None:
+                fut = process_pool.submit(plot_score_maps_vs_ref,
+                                          station_scores, labels, exp_id_to_path,
+                                          img_dir=img_dir,
+                                          ref_label=options["b2b_ref_label"],
+                                          score_ids=current_score_list,
+                                          plot_params=options)
+                future_list.append(fut)
 
         print(f"Submitted {len(future_list)} tasks for score vs lead_time plots.")
 

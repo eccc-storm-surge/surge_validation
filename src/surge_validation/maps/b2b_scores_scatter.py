@@ -298,6 +298,129 @@ def plot_score_maps(station_to_scores,
     plt.close(fig)
 
 
+def plot_score_maps_vs_ref(station_to_scores,
+                           mod_labels,
+                           data_paths,
+                           img_dir: Path,
+                           ref_label: str | None = None,
+                           map_label="",
+                           score_ids: List[str] | None = None,
+                           plot_params=None):
+    """
+    Plot score maps with the reference scores in the first column and, in the
+    remaining columns, the differences (label - reference) for the other labels.
+
+    Args:
+        station_to_scores: {station_id: {model_label: {score_id: value, "count": n}}}
+        mod_labels: labels of the systems to compare
+        data_paths: {model_label: path to the data file with station coordinates}
+        ref_label: label of the reference system, defaults to the first of mod_labels
+        score_ids: list of scores to plot (rows)
+    """
+    if score_ids is None:
+        score_ids = SCORE_IDS[:2]
+
+    if plot_params is None:
+        plot_params = {}
+
+    mod_labels = list(dict.fromkeys(mod_labels))
+    if ref_label is None:
+        ref_label = mod_labels[0]
+
+    if ref_label not in mod_labels:
+        raise ValueError(f"Reference label {ref_label!r} is not among the labels: {mod_labels}")
+
+    other_labels = [lbl for lbl in mod_labels if lbl != ref_label]
+
+    img_dir.mkdir(exist_ok=True, parents=True)
+
+    station_info = pd.concat([get_stid_to_coord_mapping(data_path=data_paths[lbl]) for lbl in mod_labels],
+                             axis=1, join="inner")
+    station_info = station_info.loc[:, ~station_info.columns.duplicated()]
+
+    projection = plot_params.get("score_map_projection", ccrs.PlateCarree())
+
+    # only use stations that have scores for all the labels
+    stids = [stid for stid in station_info.index.intersection(station_to_scores)
+             if all(lbl in station_to_scores[stid] for lbl in mod_labels)]
+
+    if len(stids) == 0:
+        warnings.warn(f"no scores to plot a map, skipping: \n {station_to_scores = }")
+        return
+
+    coords = [projection.transform_point(station_info.loc[stid, io_manager.LON_COL_NAME],
+                                         station_info.loc[stid, io_manager.LAT_COL_NAME],
+                                         ccrs.PlateCarree()) for stid in stids]
+    coords_x, coords_y = [c[0] for c in coords], [c[1] for c in coords]
+
+    def get_vals(lbl, score_id):
+        return np.array([station_to_scores[stid][lbl][score_id] for stid in stids])
+
+    counts = np.array([station_to_scores[stid][ref_label]["count"] for stid in stids])
+
+    column_labels = [ref_label] + other_labels
+
+    if "score_map_figsize" in plot_params:
+        figsize = plot_params["score_map_figsize"]
+    else:
+        figsize = (6 * len(column_labels), 3 * len(score_ids) + 1)
+
+    fig = plt.figure(figsize=figsize, dpi=plot_params.get("score_map_dpi", 96))
+    gs = GridSpec(len(score_ids), len(column_labels), hspace=0.1, wspace=0.2)
+
+    for i, score_id in enumerate(score_ids):
+        ref_vals = get_vals(ref_label, score_id)
+
+        for j, lbl in enumerate(column_labels):
+            is_ref = j == 0
+            vals = ref_vals if is_ref else get_vals(lbl, score_id) - ref_vals
+            val_mean = np.nansum(vals * counts) / counts.sum()
+
+            if is_ref:
+                clevs = default_params.score_clevs[score_id]
+                cmap = mpl.colormaps.get_cmap("Oranges").resampled(len(clevs) - 1)
+                extend = "max"
+            else:
+                clevs = default_params.score_clevs[f"{score_id}_diff"]
+                cmap = mpl.colormaps.get_cmap("seismic").resampled(len(clevs) - 1)
+                extend = "both"
+
+            ax = fig.add_subplot(gs[i, j], projection=projection)
+            img = ax.scatter(coords_x, coords_y, c=vals,
+                             cmap=cmap,
+                             norm=BoundaryNorm(clevs, cmap.N),
+                             edgecolors="k",
+                             linewidths=0.3,
+                             s=plot_params.get("score_map_marker_size", None),
+                             zorder=10)
+
+            cb_position = plot_params.get("score_map_colorbar_position", "right")
+            cax = make_axes_locatable(ax).append_axes(
+                cb_position, size=plot_params.get("score_map_colorbar_fraction", "5%"),
+                pad=0.05, axes_class=plt.Axes)
+            orientation = "horizontal" if cb_position in ["top", "bottom"] else "vertical"
+            cb = plt.colorbar(img, cax=cax, extend=extend, orientation=orientation)
+            cb.set_label(f"({SCORE_UNITS[score_id]})")
+            cax.tick_params(axis="x", rotation=45)
+
+            ax.coastlines(resolution="10m", linewidth=0.05)
+            ax.add_feature(cartopy.feature.NaturalEarthFeature(
+                "physical", "lakes", "10m", edgecolor="k", facecolor="none"), linewidth=0.05)
+
+            title = fr"$\overline{{{SCORE_LABELS[score_id]}}} = {val_mean:.3e}$"
+            if i == 0:
+                title = (lbl + " (ref)" if is_ref else fr"$\Delta$[{lbl} - {ref_label}]") + "\n" + title
+            ax.set_title(title)
+
+            if is_ref:
+                ax.text(0.0, 1, fr"$\left({SCORE_LABELS[score_id]}\right)$",
+                        va="top", ha="right", transform=ax.transAxes)
+
+    out_file = img_dir / f"map_scores_vs_ref{map_label}_{'-'.join(score_ids)}.pdf"
+    fig.savefig(out_file, bbox_inches="tight", transparent=True)
+    plt.close(fig)
+
+
 def save_scores_to_txt(station_scores: dict, labels, img_dir: Path):
     """
     Dump scores to txt file
