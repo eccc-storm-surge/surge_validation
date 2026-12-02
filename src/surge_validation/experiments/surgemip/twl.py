@@ -24,21 +24,19 @@ def fc(station_dict=default_params.station_dict,
        en_date=None, exp_id="NOT_SET"):
 
     # img_dir = Path(f"data/plots/{label}_{datetime.utcnow():%Y%m%d%H%M}")
-    inp_data_root = Path("/home/olh001/Python/surgemip/data/loadprogs/SURGEMIP_TWL/")
+    inp_data_root = Path("/home/olh001/Python/surgemip/data/loadprogs/SURGEMIP_TWL_from_CDF/")
 
     st_s = f"{st_date:%Y%m%d%H}"
     en_s = f"{en_date:%Y%m%d%H}"
 
-    label = f"{exp_id}_{st_s}_{en_s}_V5"
+    label = f"{exp_id}_{st_s}_{en_s}_V6"
     img_dir = Path(f"data/plots/surgemip/{label}")
 
     exp_id_to_path = {
         "ECCC_GDSPS (TWL)": inp_data_root / "merged_ECCC_GDSPS_2013-2018.dat",
         "UND-ANL_GADCIRC-btp (TWL)": inp_data_root / "merged_UND-ANL_GADCIRC-btp_2013-2018.dat",
-        "UND-ANL_GADCIRC-btp-CFSv2 (TWL)": inp_data_root / "merged_UND-ANL_GADCIRC-btp-CFSv2_2013-2018.dat",
         "GOOGLE-50KM (TWL)": inp_data_root / "merged_GOOGLE_50KM_PREDICTIONS_2013-2018.dat",
         "GTSM (TWL)": inp_data_root / "merged_GTSM_2013-2018.dat",
-        # ("ECCC_GDSPS_nofilt (TWL)", inp_data_root / "merged_ECCC_GDSPS_nofilt_2013-2018.dat"),
     }
 
     exp_id_labels = list(exp_id_to_path)
@@ -67,7 +65,7 @@ def fc(station_dict=default_params.station_dict,
         "calculate_scores": False,
         "do_b2b_timeseries": True,
         "b2b_split_seasons": b2b_split_seasons,
-        "score_map_figsize": (20, 10),
+        "score_map_figsize": (30, 10),
         "score_map_marker_size": 20,
         "score_map_colorbar_fraction": "8%",
         "score_map_fontsize": 13,
