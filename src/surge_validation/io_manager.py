@@ -230,3 +230,31 @@ def read_station_dict_from_obs(obs_files, min_lat=-90) -> dict:
         result = dict(zip(df["NO"], st_names))
     
     return result
+
+
+def read_station_coords_dict_from_obs(obs_files, min_lat=-90) -> dict:
+    """Read station id to (lon, lat) mapping from an obs file or a list of obs files
+
+    Args:
+        obs_files (list or single path): 
+
+    Returns:
+        dict: mapping {station_id: (lon, lat)}
+    """
+    result = {}
+    if isinstance(obs_files, list):
+        for obs in obs_files:
+            result.update(read_station_dict_from_obs(obs, min_lat=min_lat))    
+    
+    else:
+        obs = Path(obs_files)
+        assert obs.exists()
+
+        df = pd.read_csv(obs, skiprows=2, sep=r"\s+", converters={"NO": str})
+
+        if "LAT" in df.columns:
+            df = df.loc[df["LAT"] >= min_lat, :]
+
+        result = dict(zip(df["NO"], zip(df["LON"].values, df["LAT"].values)))
+    
+    return result
