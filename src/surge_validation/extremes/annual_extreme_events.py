@@ -1,294 +1,211 @@
-
-import pandas as pd
-from pathlib import Path
-import numpy as np
-import matplotlib.pyplot as plt
-import itertools
 import warnings
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 from matplotlib.ticker import MaxNLocator
-from sklearn.metrics import r2_score
-
-def plot_annual_extremes(model_label_to_series: dict[str, pd.DataFrame], 
-                                    station_id: str,
-                                    station_name: str,
-                                    label_to_color: dict,
-                                    options: dict,
-                                    img_dir: Path):
-    """
-
-    Find the time of the extreme event in the obs and look for the extremes in the vicinity of the
-    observed extreme time extreme(mod_data[te-dt_event:te+dt_event])
-
-    Args:
-        model_label_to_series (dict): timeseries data, observation time series has the key "obs"
-        station_id (str): station id
-        station_name (str): station name
-        options (dict): extreme paramters
-        img_dir (Path): folder for the scatter plots
-    """
-
-    obs_key = "obs"
-
-    
-    if obs_key not in label_to_color:
-        label_to_color[obs_key] = "k"
-
-    if not img_dir.exists():
-        img_dir.mkdir(parents=True, exist_ok=True)
-    
-    # year_duration = options.get("year_duration", pd.Timedelta(days=365))
-    # year_start_month = options.get("year_start_month", 1)
-
-    max_event_duration = options["max_event_duration"]
-    n_extremes_per_year = options["n_extremes_per_year"]
-
-    et_to_name = {
-        "min": f"mean of {n_extremes_per_year} annual min",
-        "max": f"mean of {n_extremes_per_year} annual max"
-    }
 
 
-
+def calculate_annual_extreme_errors(model_label_to_series: dict[str, pd.Series],
+                                    options: dict) -> dict[str, dict[int, dict[str, float]]]:
+    """Sum absolute model-observation differences for matched annual events."""
+    n_extremes = options["n_extremes_per_year"]
+    duration = options["max_event_duration"]
     extreme_types = options["extreme_types"]
+    if n_extremes <= 0:
+        raise ValueError("n_extremes_per_year must be positive")
+    if duration < pd.Timedelta(0):
+        raise ValueError("max_event_duration must be nonnegative")
+    if any(et not in ("min", "max") for et in extreme_types):
+        raise ValueError(f"Unknown extreme types: {extreme_types}")
 
-    extreme_type_to_function = {
-        "min": min, "max": max
-    }
-
-    # {model: {year: {extremetype: extremevalue}}}
-    label_to_year_to_extreme = {obs_key: {}}
-
-    obs_data = model_label_to_series["obs"]
-
-    year_to_et_to_te_obs = {}
-    
-    # get extrema values and timings from obs
-    for year, data in obs_data.groupby(obs_data.index.year):
-        year_to_et_to_te_obs[year] = {}
-        
-        label_to_year_to_extreme[obs_key][year] = {}
+    observations = model_label_to_series["obs"]
+    events = {}
+    for year, data in observations.groupby(observations.index.year):
+        events[year] = {}
         for et in extreme_types:
-            
-            cur_obs = data
-            cur_e_values_obs = []
-            cur_t_values_obs = []
-            
+            remaining = data[np.isfinite(data)]
+            events[year][et] = []
+            for _ in range(n_extremes):
+                if remaining.empty:
+                    break
+                time = remaining.idxmin() if et == "min" else remaining.idxmax()
+                events[year][et].append((time, remaining.loc[time]))
+                remaining = remaining[
+                    (remaining.index < time - duration) | (remaining.index > time + duration)
+                ]
 
-            for _ in range(n_extremes_per_year):
-
-                if len(cur_obs) == 0:
-                    print(f"No data to calculate extremes: {station_id = }; {year = }; {et = }")
-                    cur_e_values_obs.append(np.NaN)
-                    cur_t_values_obs.append(None)
-                    continue
-                    
-
-                if et == "max":
-                    t_e = cur_obs.idxmax()
-                elif et == "min":
-                    t_e = cur_obs.idxmin()
-                else:
-                    raise ValueError(f"Unknown extreme type: {et}")
-                
-                cur_e_values_obs.append(cur_obs[t_e])
-                cur_t_values_obs.append(t_e)
-                e_mask = (cur_obs.index <= t_e + max_event_duration) & (cur_obs.index >= t_e - max_event_duration)
-                cur_obs = cur_obs[~e_mask]
-
-            year_to_et_to_te_obs[year][et] = cur_t_values_obs
-            label_to_year_to_extreme[obs_key][year][et] = np.mean(cur_e_values_obs)
-
-
-    # find corresponding model extreme values 
-    for label, ts in model_label_to_series.items():
+    errors = {}
+    for label, series in model_label_to_series.items():
         if label == "obs":
             continue
-
-        label_to_year_to_extreme[label] = {}
-        for year, data in ts.groupby(ts.index.year):
-            label_to_year_to_extreme[label][year] = {}
-            cur_obs = obs_data[obs_data.index.year == year]
-            for et in extreme_types:
-                cur_e_values_mod = []
-                # t_e - time of extreme event in obs, find the extreme in the model within the time window
-                for t_e in year_to_et_to_te_obs[year][et]:
-
-                    if t_e is None:
-                        cur_e_values_mod.append(np.NaN)
-                        continue
-
-                    e_mask_mod = (data.index <= t_e + max_event_duration) & (data.index >= t_e - max_event_duration)
-                    if e_mask_mod.any():
-                        cur_e_values_mod.append(extreme_type_to_function[et](data[e_mask_mod]))
-                    else:
-                        cur_e_values_mod.append(np.NaN)
-
-                label_to_year_to_extreme[label][year][et] = np.mean(cur_e_values_mod)
+        errors[label] = {}
+        for year, year_events in events.items():
+            data = series[series.index.year == year]
+            errors[label][year] = {}
+            for et, obs_events in year_events.items():
+                event_errors = []
+                for time, obs_value in obs_events:
+                    window = data[(data.index >= time - duration) & (data.index <= time + duration)]
+                    window = window[np.isfinite(window)]
+                    if not window.empty:
+                        model_value = window.min() if et == "min" else window.max()
+                        event_errors.append(abs(model_value - obs_value))
+                errors[label][year][et] = float(sum(event_errors)) if event_errors else np.nan
+    return errors
 
 
-    # plotting
-    for et in extreme_types:
-        img_file = img_dir / f"{station_id}_{et}.png"
+def plot_annual_extremes(model_label_to_series: dict[str, pd.Series],
+                         station_id: str,
+                         station_name: str,
+                         label_to_color: dict,
+                         options: dict,
+                         img_dir: Path):
+    """Plot annual sums of absolute errors for observed extreme events."""
+    label_to_color.setdefault("obs", "k")
+    errors = calculate_annual_extreme_errors(model_label_to_series, options)
+    years = sorted(set().union(*(year_scores.keys() for year_scores in errors.values())))
+    img_dir.mkdir(parents=True, exist_ok=True)
 
-        years = sorted(
-            label_to_year_to_extreme[obs_key]
-        )
-
-        fig = plt.figure()
-        ax = fig.gca()
-
-        for label, year_to_extreme in label_to_year_to_extreme.items():
-            values = [(year_to_extreme[year][et] if year in year_to_extreme else np.nan) for year in years ]
-
-            ax.plot(years, values, label=label, color=label_to_color[label], marker="o")
-
-        ax.set_title(f"{station_name} ({station_id})\n{et_to_name[et]}")
-        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-        ax.legend(bbox_to_anchor=(0, -0.1), loc='upper left', borderaxespad=0)
-        ax.grid(True)
-
-        fig.savefig(str(img_file), bbox_inches="tight")
-        plt.close(fig)
-
-    return label_to_year_to_extreme 
-
-
-def get_all_extreme_types(label_to_year_to_extreme: dict[str, dict[int, dict[str, float]]]) -> list[str]:
-    """Get all extreme types from the label_to_year_to_extreme dictionary
-
-    Args:
-        label_to_year_to_extreme (dict): extremes data
-
-    """
-    for _, year_to_extrema in label_to_year_to_extreme.items():
-        for _, et_to_values in year_to_extrema.items():
-            return [et for et in et_to_values]
-
-    raise LookupError("No meaningful extremes found...")
-
-
-def get_all_years(label_to_year_to_extreme: dict[str, dict[int, dict[str, float]]]) -> list[int]:
-    """Get all extreme types from the label_to_year_to_extreme dictionary
-
-    Args:
-        label_to_year_to_extreme (dict): extremes data
-
-    """
-    for _, year_to_extrema in label_to_year_to_extreme.items():
-        return [y for y in year_to_extrema]
-    
-    raise LookupError("No data found...")
-
+    for et in options["extreme_types"]:
+        fig, ax = plt.subplots()
+        try:
+            for label, year_scores in errors.items():
+                values = [year_scores.get(year, {}).get(et, np.nan) for year in years]
+                ax.plot(years, values, label=label, color=label_to_color[label], marker="o")
+            ax.set_title(f"{station_name} ({station_id})\nAnnual {et}: sum of absolute event errors")
+            ax.set_xlabel("Year")
+            ax.set_ylabel("Sum of |model - observation| (m)")
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+            if errors:
+                ax.legend(bbox_to_anchor=(0, -0.2), loc="upper left", borderaxespad=0)
+            ax.grid(True)
+            fig.savefig(img_dir / f"{station_id}_{et}.png", bbox_inches="tight")
+        finally:
+            plt.close(fig)
+    return errors
 
 
 def plot_all_stations_annual_extrema_scatter(stid_label_to_year_to_extreme,
                                              label_to_color: dict,
                                              options: dict,
                                              img_dir: Path):
-    
-    """Plot scatter plot for each model with obs on x-axis for all stations at the same time
-
-    Args:
-        stid_label_to_year_to_extreme (dict): _description_
-        label_to_color (dict): _description_
-        options (dict): _description_
-        img_dir (Path): _description_
-    """
-    
-    obs_key = "obs"
-
+    """Plot annual extreme-event errors against year for all stations."""
     if "b2b_annual_extremes" not in options:
         return
 
-    print(f"plot_all_stations_annual_extrema_scatter: {img_dir = }")
-    n_extremes_per_year = options["b2b_annual_extremes"]["n_extremes_per_year"]
+    extreme_types = options["b2b_annual_extremes"]["extreme_types"]
+    years = sorted({year for scores in stid_label_to_year_to_extreme.values()
+                    for year_scores in scores.values() for year in year_scores})
+    if not years:
+        warnings.warn("No annual extreme errors to plot for any station")
+        return
+    img_dir.mkdir(parents=True, exist_ok=True)
 
-
-    labels = [] # list of models to compare, including obs.
-    years = [] # list of years
-    e_types = [] # types of extremes, i.e.: min, max
-
-    st_ids = [stid for stid, label_to_year_to_extreme in stid_label_to_year_to_extreme.items() 
-                if len(label_to_year_to_extreme) - 1 == len(label_to_color)] # -1 for obs
-
-    
-    print(f"plot_all_stations_annual_extrema_scatter: {len(st_ids)} stations to plot")
-
-    # determine the list of extreme types
-    labels = [label for label in stid_label_to_year_to_extreme[st_ids[0]]]
-    e_types = get_all_extreme_types(stid_label_to_year_to_extreme[st_ids[0]])
-    years = get_all_years(stid_label_to_year_to_extreme[st_ids[0]])
-   
-    
-    for et in e_types:
-        label_to_values = {ml: [] for ml in labels}
-
-        for label in labels:
-            label_to_values[label] = []
-            for st_id, year in itertools.product(st_ids, years):
-                
-                if year in stid_label_to_year_to_extreme[st_id][label]:
-                    ex_value = stid_label_to_year_to_extreme[st_id][label][year][et]
-                    label_to_values[label].append(ex_value)
-                else:
-                    warnings.warn(f"annual extremes analysis, no data for {st_id = }; {label = }; {year = }")
-
-        # ensure label_to_values has the same length for all labels, otherwise scatter plot will fail
-        lengths = {label: len(values) for label, values in label_to_values.items()}
-        if len(set(lengths.values())) > 1:
-            raise ValueError(f"annual extremes analysis, label_to_values has different lengths: {lengths = }")
-
-
-        # remove data if nan is encountered in either model
-        to_remove = None
-        for label, values in label_to_values.items():
-            if to_remove is None:
-                to_remove = np.isnan(values)
-            else:
-                to_remove = to_remove | np.isnan(values)
-
-        label_to_values = {label: np.array(values)[~to_remove] for label, values in label_to_values.items()}
-        
-        # check that all models have the same number of points
-        # all should be aligned with obs
-        count = None
-        label_to_count = {}
-        for label, values in label_to_values.items():
-            if count is None:
-                count = len(values)
-            
-            label_to_count[label] = len(values)
-            assert count == len(values), f"number of extremes should be the same for all models, got {label_to_count}"
-
-        img_file = img_dir / f"scatter_all_stations_{et}_y{years[0]}-{years[-1]}.png"
-        fig = plt.figure()
-        ax = fig.gca()
-
-        obs_data = label_to_values[obs_key]
-        for label in labels:
-            
-            if label == obs_key:
+    for et in extreme_types:
+        fig, ax = plt.subplots()
+        try:
+            model_points = []
+            for label, color in label_to_color.items():
+                points = [(year, values[et])
+                          for station_scores in stid_label_to_year_to_extreme.values()
+                          for year, values in station_scores.get(label, {}).items()
+                          if et in values and np.isfinite(values[et])]
+                if points:
+                    model_points.append((label, color, points))
+            if not model_points:
+                warnings.warn(f"No annual {et} extreme errors to plot for any station")
                 continue
+            # One box per model and year, side by side within each year
+            n_models = len(model_points)
+            width = 0.7 / n_models
+            offsets = (np.arange(n_models) - (n_models - 1) / 2) * width
+            for (label, color, points), dx in zip(model_points, offsets):
+                year_to_values = {}
+                for year, value in points:
+                    year_to_values.setdefault(year, []).append(value)
+                plot_years = sorted(year_to_values)
+                y = [value for _, value in points]
+                plot_label = f"{label} (mean={np.mean(y):.3f} m, n={len(y)})"
+                bp = ax.boxplot([year_to_values[year] for year in plot_years],
+                                positions=[year + dx for year in plot_years],
+                                widths=width * 0.9, patch_artist=True, manage_ticks=False,
+                                showmeans=True, flierprops={"markersize": 3},
+                                meanprops={"marker": "D", "markerfacecolor": "white",
+                                           "markeredgecolor": "black", "markersize": 4})
+                for box in bp["boxes"]:
+                    box.set(facecolor=color, alpha=0.8)
+                for median in bp["medians"]:
+                    median.set(color="black")
+                ax.fill_between([], [], [], color=color, label=plot_label)
+            ax.set_title(f"Annual {et}: sum of absolute event errors\nAll stations ({years[0]}-{years[-1]})")
+            ax.set_xlabel("Year")
+            ax.set_ylabel("Sum of |model - observation| (m)")
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+            ax.legend(bbox_to_anchor=(0, -0.2), loc="upper left", borderaxespad=0)
+            ax.grid(True, axis="y")
+            # Shade alternate years to separate the groups
+            for year in years[::2]:
+                ax.axvspan(year - 0.5, year + 0.5, color="0.9", zorder=0)
+            ax.set_xlim(years[0] - 0.5, years[-1] + 0.5)
+            img_file = img_dir / f"scatter_all_stations_{et}_y{years[0]}-{years[-1]}.png"
+            fig.savefig(img_file, bbox_inches="tight")
+        finally:
+            plt.close(fig)
 
-            assert len(obs_data) == len(label_to_values[label]), f"number of extremes should be the same for all models, got {len(obs_data)} != {len(label_to_values[label])}"
-            r2 = r2_score(obs_data, label_to_values[label])
-            legend_label = f"{label}, $R^2 = {r2:.2f}$"
 
-            plt.scatter(obs_data, label_to_values[label], label=legend_label, c=label_to_color[label], zorder=2, s=10)
-
-        ax.set_title(f"Mean of {n_extremes_per_year} annual {et}\nAll stations ({years[0]}-{years[-1]})")
-        ax.legend(bbox_to_anchor=(0, -0.1), loc='upper left', borderaxespad=0)
-        ax.grid(True)
-        xlim = ax.get_xlim()
-        ax.axline((xlim[0], xlim[0]), slope=1, color="k", zorder=1)
-        fig.savefig(str(img_file), bbox_inches="tight")
-
-        ax.set_xlabel("Observation")
-        ax.set_ylabel("Model")
-
-        plt.close(fig)
-
+def mean_annual_extreme_errors(station_errors, model_labels, extreme_types):
+    """Average finite annual event-error sums at each station and model."""
+    scores = {}
+    for stid, model_errors in station_errors.items():
+        scores[stid] = {}
+        for label in model_labels:
+            year_errors = model_errors.get(label, {})
+            model_scores = {"count": 1}
+            for et in extreme_types:
+                values = [values.get(et, np.nan) for values in year_errors.values()]
+                values = np.asarray(values, dtype=float)
+                values = values[np.isfinite(values)]
+                model_scores[f"annual_{et}"] = float(values.mean()) if values.size else np.nan
+            scores[stid][label] = model_scores
+    return scores
 
 
+def plot_annual_extreme_maps(station_errors, model_labels, data_paths, img_dir, options):
+    """Plot annual mean errors relative to the reference and best-model maps."""
+    from surge_validation.maps import b2b_scores_scatter
 
+    extreme_types = options["b2b_annual_extremes"]["extreme_types"]
+    score_ids = [f"annual_{et}" for et in extreme_types]
+    scores = mean_annual_extreme_errors(station_errors, model_labels, extreme_types)
+    ref_label = options.get("b2b_ref_label")
+    if ref_label is None:
+        warnings.warn("No b2b_ref_label configured; skipping annual extreme reference maps")
+    elif ref_label not in model_labels:
+        raise ValueError(f"Reference label {ref_label!r} is not among the model labels")
+    else:
+        for score_id in score_ids:
+            reference = [station[ref_label][score_id] for station in scores.values()
+                         if np.isfinite(station[ref_label][score_id])]
+            if not reference:
+                warnings.warn(f"No finite reference {score_id} scores; skipping reference map")
+                continue
+            differences = [station[label][score_id] - station[ref_label][score_id]
+                           for station in scores.values() for label in model_labels
+                           if label != ref_label
+                           and np.isfinite(station[label][score_id])
+                           and np.isfinite(station[ref_label][score_id])]
+            if len(model_labels) > 1 and not differences:
+                warnings.warn(f"No finite {score_id} differences from the reference")
+            ref_max = max(reference) or 1.0
+            diff_max = max((abs(value) for value in differences), default=0.0) or 1.0
+            levels = {score_id: np.linspace(0, ref_max, 6),
+                      f"{score_id}_diff": np.linspace(-diff_max, diff_max, 8)}
+            b2b_scores_scatter.plot_score_maps_vs_ref(
+                scores, model_labels, data_paths, img_dir, ref_label=ref_label,
+                score_ids=[score_id], plot_params=options, score_clevs=levels,
+                allow_missing_scores=True)
 
+    b2b_scores_scatter.plot_best_model_maps(
+        scores, model_labels, data_paths, img_dir, plot_params=options, score_ids=score_ids)

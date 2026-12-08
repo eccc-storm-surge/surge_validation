@@ -261,12 +261,15 @@ def plot_time_series_for_station_many_models(swl_list, st_id,
     if "b2b_annual_extremes" in options:
         from surge_validation.extremes import annual_extreme_events
 
-        label_to_year_to_extreme = annual_extreme_events.plot_annual_extremes(model_label_to_series=model_label_to_series,
-                                                              station_id=st_id, 
-                                                              station_name=station_dict[st_id],
-                                                              options=options["b2b_annual_extremes"], 
-                                                              img_dir=img_dir / "extremes", 
-                                                              label_to_color=model_label_to_color)
+        extreme_options = options["b2b_annual_extremes"]
+        if extreme_options.get("plot_per_station", False):
+            label_to_year_to_extreme = annual_extreme_events.plot_annual_extremes(
+                model_label_to_series=model_label_to_series, station_id=st_id,
+                station_name=station_dict[st_id], options=extreme_options,
+                img_dir=img_dir / "extremes", label_to_color=model_label_to_color)
+        else:
+            label_to_year_to_extreme = annual_extreme_events.calculate_annual_extreme_errors(
+                model_label_to_series, extreme_options)
         
 
 
@@ -666,8 +669,10 @@ def __do_b2b_plots(st_id, swl_list, plots_dir, split_seasons: dict, kwargs: dict
     if split_seasons is not None:
 
         # don't do annual extremes in the seasonal plots
-        if  "b2b_annual_extremes" in kwargs_season:
-            kwargs_season.pop("b2b_annual_extremes")
+        kwargs_season["options"] = {
+            key: value for key, value in kwargs["options"].items()
+            if key != "b2b_annual_extremes"
+        }
 
         # x limits are varying for the seasonal plots
         kwargs_season["st_time"] = None
@@ -722,7 +727,8 @@ def compare_sims_timeseries_back2back(lbl_to_data: dict, data_colors: dict = {},
                                       b2b_cutoff_hours=1000, member_id="",
                                       split_seasons=None,
                                       remove_ndays_mean=None, min_valid_hour=0, options: dict | None = None, 
-                                      process_pool: ProcessPoolExecutor = None):
+                                      process_pool: ProcessPoolExecutor = None,
+                                      annual_extreme_results: dict | None = None):
     """
     Use for comparing timeseries, more or less general interface
     :param split_seasons: dict {season_label: month_list}
@@ -790,11 +796,11 @@ def compare_sims_timeseries_back2back(lbl_to_data: dict, data_colors: dict = {},
     for st_id, fut in fut_dict.items():
         label_to_score, seasonal_scores, label_to_year_to_extreme = fut.result()
 
-        if len(label_to_score) == 0:
-            continue
-        
         if len(label_to_year_to_extreme) > 0:
             stid_to_label_to_year_to_extreme[st_id] = label_to_year_to_extreme
+
+        if len(label_to_score) == 0:
+            continue
 
         station_scores[st_id] = label_to_score
         for season, s_scores in seasonal_scores.items():
@@ -808,6 +814,8 @@ def compare_sims_timeseries_back2back(lbl_to_data: dict, data_colors: dict = {},
                                                                        label_to_color=data_colors, options=options,
                                                                        img_dir=plots_dir / "extremes")
 
+    if annual_extreme_results is not None:
+        annual_extreme_results.update(stid_to_label_to_year_to_extreme)
 
     return station_scores, season_to_station_to_scores
 
