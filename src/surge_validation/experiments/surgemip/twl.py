@@ -29,11 +29,13 @@ def fc(station_dict=default_params.station_dict,
     st_s = f"{st_date:%Y%m%d%H}"
     en_s = f"{en_date:%Y%m%d%H}"
 
-    label = f"{exp_id}_{st_s}_{en_s}_V6"
+    label = f"{exp_id}_{st_s}_{en_s}_V9"
     img_dir = Path(f"data/plots/surgemip/{label}")
 
+    ref_label = "ECCC_GDSPS (TWL)"
+
     exp_id_to_path = {
-        "ECCC_GDSPS (TWL)": inp_data_root / "merged_ECCC_GDSPS_2013-2018.dat",
+        ref_label: inp_data_root / "merged_ECCC_GDSPS_2013-2018.dat",
         "UND-ANL_GADCIRC-btp (TWL)": inp_data_root / "merged_UND-ANL_GADCIRC-btp_2013-2018.dat",
         "GOOGLE-50KM (TWL)": inp_data_root / "merged_GOOGLE_50KM_PREDICTIONS_2013-2018.dat",
         "GTSM (TWL)": inp_data_root / "merged_GTSM_2013-2018.dat",
@@ -61,12 +63,14 @@ def fc(station_dict=default_params.station_dict,
     b2b_split_seasons = {}
 
     options = {
+        "b2b_ref_label": ref_label,
+        "plot_best_model_maps": True,
         "do_full_forecast_timeseries": False,
         "calculate_scores": False,
         "do_b2b_timeseries": True,
         "b2b_split_seasons": b2b_split_seasons,
         "score_map_figsize": (30, 10),
-        "score_map_marker_size": 20,
+        "score_map_marker_size": 5,
         "score_map_colorbar_fraction": "8%",
         "score_map_fontsize": 13,
         "score_map_projection":  Robinson(),
@@ -79,15 +83,14 @@ def fc(station_dict=default_params.station_dict,
             "end": 0
         },
         "nprocs": 20,
-        # annual extremes options, i.e. the mean of the three
-        # biggest surges during each year, the aggregation function is always mean
-        # the result is the scatter plot for each station and all stations
+        # Annual sum of absolute errors for matched extreme events.
         # remove b2b_annual_extremes key to disable comparison of extremes
         "b2b_annual_extremes": {
             "n_extremes_per_year": 3,
             "extreme_types": ["min", "max"],
             "max_event_duration": pd.Timedelta(hours=24),
         }
+
     }
 
     default_params.vname_to_limits = {

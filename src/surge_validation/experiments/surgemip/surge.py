@@ -29,15 +29,17 @@ def fc(station_dict=default_params.station_dict,
     st_s = f"{st_date:%Y%m%d%H}"
     en_s = f"{en_date:%Y%m%d%H}"
 
-    label = f"{exp_id}_{st_s}_{en_s}_V4"
+    label = f"{exp_id}_{st_s}_{en_s}_V8"
     img_dir = Path(f"data/plots/surgemip/{label}")
 
+    ref_label = "ECCC_GDSPS (Surge)"
+
     exp_id_to_path = {
-        "ECCC_GDSPS (Surge)": inp_data_root / "merged_ECCC_GDSPS_2013-2018.dat",
+        ref_label: inp_data_root / "merged_ECCC_GDSPS_2013-2018.dat",
         "UND-ANL_GADCIRC-btp (Surge)": inp_data_root / "merged_UND-ANL_GADCIRC-btp_2013-2018.dat",
-        "UND-ANL_GADCIRC-btp-CFSv2 (Surge)": inp_data_root / "merged_UND-ANL_GADCIRC-btp-CFSv2_2013-2018.dat",
         "GOOGLE-50KM-PRED. (Surge)": inp_data_root / "merged_GOOGLE_50KM_PREDICTIONS_2013-2018.dat",
         "GTSM (Surge)": inp_data_root / "merged_GTSM_2013-2018.dat",
+        "IHCantabria_ERA5 (Surge)": inp_data_root / "merged_IHCantabria_ERA5_2013-2018.dat",
         # ("ECCC_GDSPS_nofilt (Surge)", inp_data_root / "merged_ECCC_GDSPS_nofilt_2013-2018.dat"),
     }
     
@@ -61,12 +63,14 @@ def fc(station_dict=default_params.station_dict,
     }
 
     options = {
+        "b2b_ref_label": ref_label,
+        "plot_best_model_maps": True,
         "do_full_forecast_timeseries": False,
         "calculate_scores": False,
         "do_b2b_timeseries": True,
         "b2b_split_seasons": b2b_split_seasons,
         "score_map_figsize": (30, 10),
-        "score_map_marker_size": 20,
+        "score_map_marker_size": 5,
         "score_map_colorbar_fraction": "8%",
         "score_map_fontsize": 13,
         "score_map_projection":  Robinson(),
@@ -79,9 +83,7 @@ def fc(station_dict=default_params.station_dict,
             "end": 0
         },
         "nprocs": 10,
-        # annual extremes options, i.e. the mean of the three
-        # biggest surges during each year, the aggregation function is always mean
-        # the result is the scatter plot for each station and all stations
+        # Annual sum of absolute errors for matched extreme events.
         # remove b2b_annual_extremes key to disable comparison of extremes
         "b2b_annual_extremes": {
             "n_extremes_per_year": 3,

@@ -69,7 +69,7 @@ def fc(station_dict=default_params.station_dict,
         "do_b2b_timeseries": True,
         "b2b_split_seasons": b2b_split_seasons,
         "score_map_figsize": (30, 10),
-        "score_map_marker_size": 20,
+        "score_map_marker_size": 5,
         "score_map_colorbar_fraction": "8%",
         "score_map_fontsize": 13,
         "score_map_projection":  Robinson(),
@@ -82,9 +82,7 @@ def fc(station_dict=default_params.station_dict,
             "end": 0
         },
         "nprocs": 20,
-        # annual extremes options, i.e. the mean of the three
-        # biggest surges during each year, the aggregation function is always mean
-        # the result is the scatter plot for each station and all stations
+        # Annual sum of absolute errors for matched extreme events.
         # remove b2b_annual_extremes key to disable comparison of extremes
         "b2b_annual_extremes": {
             "n_extremes_per_year": 3,
