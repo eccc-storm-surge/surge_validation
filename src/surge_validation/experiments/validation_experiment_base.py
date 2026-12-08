@@ -171,6 +171,7 @@ def compare_forecast(station_dict=default_params.station_dict,
         # cleanup old plots
         cleanup_out_dir(ts_plots_dir)
 
+        annual_extreme_results = {}
         station_scores, season_to_stid_to_score = compare_sims_timeseries_back2back(lbl_to_data, exp_id_to_color,
                                                                                     ts_plots_dir,
                                                                                     station_dict=station_dict,
@@ -182,7 +183,16 @@ def compare_forecast(station_dict=default_params.station_dict,
                                                                                     split_seasons=split_seasons,
                                                                                     remove_ndays_mean=options.get("b2b_remove_ndays_mean", None),
                                                                                     min_valid_hour=options.get("b2b_min_lead_hour", 0),
-                                                                                    options=options, process_pool=process_pool)
+                                                                                    options=options, process_pool=process_pool,
+                                                                                    annual_extreme_results=annual_extreme_results)
+
+        if "b2b_annual_extremes" in options:
+            from surge_validation.extremes import annual_extreme_events
+            fut = process_pool.submit(
+                annual_extreme_events.plot_annual_extreme_maps,
+                annual_extreme_results, labels, exp_id_to_path,
+                img_dir / "annual_extremes_maps", options)
+            future_list.append(fut)
 
         for current_score_list in np.array_split(b2b_scores_scatter.SCORE_IDS, 2):
 
@@ -202,6 +212,12 @@ def compare_forecast(station_dict=default_params.station_dict,
                                           score_ids=current_score_list,
                                           plot_params=options)
                 future_list.append(fut)
+
+        if options.get("plot_best_model_maps", False):
+            fut = process_pool.submit(b2b_scores_scatter.plot_best_model_maps,
+                                      station_scores, labels, exp_id_to_path,
+                                      img_dir=img_dir, plot_params=options)
+            future_list.append(fut)
 
         print(f"Submitted {len(future_list)} tasks for score vs lead_time plots.")
 
