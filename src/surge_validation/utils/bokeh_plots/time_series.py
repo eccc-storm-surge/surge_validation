@@ -23,6 +23,7 @@ from bokeh.models.widgets import NumberFormatter, StringFormatter
 from pathlib import Path
 
 from surge_validation.utils.strutils import stname_to_fname2
+from surge_validation.utils.station_plots import should_plot_station
 
 
 def convert_mpl_colors_to_bokeh_rgb(mpl_colors):
@@ -67,6 +68,10 @@ def plot_time_series_for_station_many_models(swl_list, st_id, label_to_scores=No
     if img_dir is None:
         img_dir = Path(".")
 
+    out_plot = img_dir / "interactive" / f"{st_id}_{stname_to_fname2(station_dict[st_id])}.html"
+    if not should_plot_station(out_plot, kwargs.get("options")):
+        return
+
     plot_dt = pd.Timedelta(hours=1)
     if "options" in kwargs:
         options = kwargs["options"]
@@ -98,8 +103,6 @@ def plot_time_series_for_station_many_models(swl_list, st_id, label_to_scores=No
     if len(st_sel_obs) == 0:
         logger.info(f"No obs data for {st_id}, skipping it.")
         return {}
-
-    out_plot = img_dir / "interactive" / f"{st_id}_{stname_to_fname2(station_dict[st_id])}.html"
 
     out_plot.parent.mkdir(exist_ok=True, parents=True)
     bpl.output_file(str(out_plot),  title=f"{st_name} ({st_id})")

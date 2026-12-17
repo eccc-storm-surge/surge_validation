@@ -14,6 +14,7 @@ from .. import io_manager
 import numpy as np
 
 from ..utils.strutils import stname_to_fname2
+from ..utils.station_plots import should_plot_station
 
 
 def plot_using_cross_spectra(lbl_to_station_to_ts: dict, img_dir: Path,
@@ -36,11 +37,6 @@ def plot_using_cross_spectra(lbl_to_station_to_ts: dict, img_dir: Path,
 
     img_dir.mkdir(exist_ok=True, parents=True)
 
-    # cleanup
-    for f in img_dir.iterdir():
-        if f.is_file():
-            f.unlink()
-
     # get list off all stations
     all_stations = set()
 
@@ -56,6 +52,9 @@ def plot_using_cross_spectra(lbl_to_station_to_ts: dict, img_dir: Path,
     nfft_fraction = 1.25
 
     for station_id in all_stations:
+        img_file = img_dir / f"{station_id}_{stname_to_fname2(station_dict[station_id])}_csd.{plot_file_format}"
+        if not should_plot_station(img_file, options):
+            continue
         logger.info(f"Plotting power spectre for {station_id}")
         fig = plt.figure(figsize=(8, 6))
         ax = fig.gca()
@@ -120,7 +119,6 @@ def plot_using_cross_spectra(lbl_to_station_to_ts: dict, img_dir: Path,
         ax.set_ylabel(f"m$^2$ / Hz")
         # plt.show()
 
-        fig.savefig(img_dir / f"{station_id}_{stname_to_fname2(station_dict[station_id])}_csd.{plot_file_format}",
-                    bbox_inches="tight")
+        fig.savefig(img_file, bbox_inches="tight")
         plt.close(fig)
 

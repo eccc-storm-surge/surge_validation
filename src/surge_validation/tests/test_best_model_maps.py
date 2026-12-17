@@ -101,7 +101,7 @@ def test_best_model_map_draws_south_to_north(tmp_path, monkeypatch):
         assert x == [20., 30., 10.]
         assert y == [-30., 10., 40.]
         assert [to_rgba(c) for c in point_colors] == [
-            to_rgba(colors[1]), to_rgba("black"), to_rgba(colors[0])]
+            to_rgba(colors[1]), to_rgba("#808080"), to_rgba(colors[0])]
         assert size == 5
 
 
@@ -123,7 +123,7 @@ def test_pie_legend_keeps_small_percentages_readable(tmp_path, monkeypatch):
         texts = pie_ax.get_legend().get_texts()
         assert [text.get_text() for text in texts] == [
             "A (544, 98.9%)", "B (2, 0.4%)", "C (2, 0.4%)",
-            "D (1, 0.2%)", "E (0, 0.0%)", "Tie (1, 0.2%)",
+            "D (1, 0.2%)", "E (0, 0.0%)", "No clear best (1, 0.2%)",
         ]
         assert not any("%" in text.get_text() for text in pie_ax.texts)
         boxes = [text.get_window_extent(fig.canvas.get_renderer()) for text in texts]

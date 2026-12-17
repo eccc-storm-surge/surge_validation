@@ -10,6 +10,7 @@ from cartopy.crs import Robinson
 from surge_validation import io_manager
 from surge_validation.config import default_params
 from datetime import datetime
+import numpy as np
 import pandas as pd
 
 from surge_validation.config.default_params import OptionNames
@@ -29,14 +30,14 @@ def fc(station_dict=default_params.station_dict,
     st_s = f"{st_date:%Y%m%d%H}"
     en_s = f"{en_date:%Y%m%d%H}"
 
-    label = f"{exp_id}_{st_s}_{en_s}_V1"
+    label = f"{exp_id}_{st_s}_{en_s}_V2"
     img_dir = Path(f"data/plots/surgemip/{label}")
 
     v = "TIDES"
+    ref_label = f"ECCC_GDSPS ({v})"
     exp_id_to_path = {
-        f"ECCC_GDSPS ({v})": inp_data_root / "merged_ECCC_GDSPS_2013-2018.dat",
+        ref_label: inp_data_root / "merged_ECCC_GDSPS_2013-2018.dat",
         f"UND-ANL_GADCIRC-btp ({v})": inp_data_root / "merged_UND-ANL_GADCIRC-btp_2013-2018.dat",
-        f"UND-ANL_GADCIRC-btp-CFSv2 ({v})": inp_data_root / "merged_UND-ANL_GADCIRC-btp-CFSv2_2013-2018.dat",
         f"GOOGLE-50KM ({v})": inp_data_root / "merged_GOOGLE_50KM_PREDICTIONS_2013-2018.dat",
         f"GTSM ({v})": inp_data_root / "merged_GTSM_2013-2018.dat",
         # ("ECCC_GDSPS_nofilt (TWL)", inp_data_root / "merged_ECCC_GDSPS_nofilt_2013-2018.dat"),
@@ -64,18 +65,32 @@ def fc(station_dict=default_params.station_dict,
     b2b_split_seasons = {}
 
     options = {
+        "b2b_ref_label": ref_label,
+        "b2b_station_order_file": "config/sorted_GESLA.csv",
+        "plot_best_model_maps": True,
         "do_full_forecast_timeseries": False,
         "calculate_scores": False,
+        "overwrite_station_plots": True,
         "do_b2b_timeseries": True,
         "b2b_split_seasons": b2b_split_seasons,
         "score_map_figsize": (30, 10),
-        "score_map_marker_size": 5,
+        "score_map_marker_size": 7.5,
         "score_map_colorbar_fraction": "8%",
         "score_map_fontsize": 13,
         "score_map_projection":  Robinson(),
         "score_map_colorbar_position": "bottom",
-        "plot_spectra": False,
-        "plot_tide_constituents": False,
+        "score_map_clevs": {
+            "rmse": np.linspace(0, 1, 11),
+            "rmse_diff": np.linspace(-0.5, 0.5, 22),
+            "sigma": np.linspace(0, 1, 11),
+            "sigma_diff": np.linspace(-0.5, 0.5, 22),
+        },
+        "score_map_ref_clevs": {
+            "rmse": np.linspace(0, 0.5, 11),
+            "sigma": np.linspace(0, 0.5, 11),
+        },
+        "plot_spectra": True,
+        "plot_tide_constituents": True,
         # number of forecasts to ignore to avoid transients from filtering
         OptionNames.IGNORE_EDGE_FORECASTS: {
             "beg": 0,

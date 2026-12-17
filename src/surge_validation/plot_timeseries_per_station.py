@@ -15,6 +15,7 @@ import numpy as np
 from surge_validation.utils.bokeh_plots import time_series
 from concurrent.futures import ProcessPoolExecutor
 from surge_validation.utils.strutils import stname_to_fname2
+from surge_validation.utils.station_plots import should_plot_station
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
@@ -22,7 +23,10 @@ logger.setLevel(logging.DEBUG)
 
 def plot_time_series_for_station_all(twl_obs, swl, st_id: str,
                                      st_time, en_time, img_dir, 
-                                     station_dict=default_params.station_dict):
+                                     station_dict=default_params.station_dict, options=None):
+    img_file = img_dir / f"{st_id:05d}.png"
+    if not should_plot_station(img_file, options):
+        return
     time_points = []
     dt = timedelta(hours=1)
     d = st_time
@@ -66,14 +70,18 @@ def plot_time_series_for_station_all(twl_obs, swl, st_id: str,
     axes[0].set_xlim(st_time, en_time)
     # axes[0].legend(title=station_dict[st_id])
 
-    plt.savefig(img_dir / f"{st_id:05d}.png", dpi=300, bbox_inches="tight")
+    plt.savefig(img_file, dpi=300, bbox_inches="tight")
     plt.close(axes[0].figure)
 
 
 def plot_time_series_for_station(twl_obs, swl, st_id,
                                  st_time, en_time, img_dir, 
-                                 station_dict=default_params.station_dict, sim_start_freq_hours=24):
-    
+                                 station_dict=default_params.station_dict, sim_start_freq_hours=24,
+                                 options=None):
+    img_file = img_dir / f"{st_id:05d}.png"
+    if not should_plot_station(img_file, options):
+        return
+
     fig = plt.figure(figsize=(8, 6))
     axes = [fig.gca()]
 
@@ -94,13 +102,14 @@ def plot_time_series_for_station(twl_obs, swl, st_id,
         Line2D([0], [0], color="r", label=r"$\eta_{S}$")
     ])
 
-    plt.savefig(img_dir / f"{st_id:05d}.png", dpi=300, bbox_inches="tight")
+    plt.savefig(img_file, dpi=300, bbox_inches="tight")
     plt.close(axes[0].figure)
 
 
 def plot_diff_time_series_for_station(swl, st_id,
                                       st_time, en_time, img_dir, 
-                                      sim_start_freq_hours=24, station_dict=default_params.station_dict):
+                                      sim_start_freq_hours=24, station_dict=default_params.station_dict,
+                                      options=None):
     """
     
 
@@ -113,11 +122,15 @@ def plot_diff_time_series_for_station(swl, st_id,
         sim_start_freq_hours (int, optional): _description_. Defaults to 24.
         station_dict (_type_, optional): _description_. Defaults to default_params.station_dict.
     """
-    fig = plt.figure(figsize=(8, 6))
-    axes = [fig.gca()]
-
     if img_dir is None:
         img_dir = Path(".")
+
+    img_file = img_dir / f"diff_{st_id:05d}.png"
+    if not should_plot_station(img_file, options):
+        return
+
+    fig = plt.figure(figsize=(8, 6))
+    axes = [fig.gca()]
 
 
     # detided data
@@ -140,7 +153,7 @@ def plot_diff_time_series_for_station(swl, st_id,
         Line2D([0], [0], color="k", label=label),
     ])
 
-    plt.savefig(img_dir / f"diff_{st_id:05d}.png", dpi=300, bbox_inches="tight")
+    plt.savefig(img_file, dpi=300, bbox_inches="tight")
     plt.close(axes[0].figure)
 
 
@@ -174,6 +187,8 @@ def plot_time_series_for_station_many_models(swl_list, st_id,
     obs_rel_difference_max = 1 # i.e. not more than 100 percent
 
     plot_file_format = options.get("plot_file_format", "png")
+    img_file = Path(img_dir or ".") / "static" / f"{st_id}_{stname_to_fname2(station_dict[st_id])}.{plot_file_format}"
+    render = should_plot_station(img_file, options)
 
     if isinstance(run_freq_hours, int):
         run_freq_hours = {label: run_freq_hours for label in model_label_list}
@@ -215,8 +230,9 @@ def plot_time_series_for_station_many_models(swl_list, st_id,
         print(f"No obs data for {st_id}, skipping it.")
         return {}, {}
 
-    fig = plt.figure(figsize=options.get("b2b_timeseries_figsize", (13.5, 6)), dpi=96)
-    axes = [fig.gca()]
+    if render:
+        fig = plt.figure(figsize=options.get("b2b_timeseries_figsize", (13.5, 6)), dpi=96)
+        axes = [fig.gca()]
 
     for swl, model_label, model_color in zip(swl_list, model_label_list, model_colors):
         st_sel_mod = swl[swl[io_manager.STID_COL_NAME] == st_id].copy()
@@ -242,9 +258,10 @@ def plot_time_series_for_station_many_models(swl_list, st_id,
         if remove_ndays_mean is not None:
             to_plot = to_plot - to_plot.rolling(timedelta(days=remove_ndays_mean)).mean()
 
-        to_plot.plot(ax=axes[0], color=model_color, 
-                     legend=False, 
-                     grid=True, linewidth=linewidth)
+        if render:
+            to_plot.plot(ax=axes[0], color=model_color,
+                         legend=False,
+                         grid=True, linewidth=linewidth)
 
         model_label_to_series[model_label] = to_plot
 
@@ -254,7 +271,8 @@ def plot_time_series_for_station_many_models(swl_list, st_id,
     else:
         to_plot = st_sel_obs
 
-    to_plot.plot(ax=axes[0], color=["k"], legend=False, linewidth=linewidth)
+    if render:
+        to_plot.plot(ax=axes[0], color=["k"], legend=False, linewidth=linewidth)
     model_label_to_series["obs"] = st_sel_obs
 
     label_to_year_to_extreme = {}
@@ -266,12 +284,16 @@ def plot_time_series_for_station_many_models(swl_list, st_id,
             label_to_year_to_extreme = annual_extreme_events.plot_annual_extremes(
                 model_label_to_series=model_label_to_series, station_id=st_id,
                 station_name=station_dict[st_id], options=extreme_options,
-                img_dir=img_dir / "extremes", label_to_color=model_label_to_color)
+                img_dir=img_dir / "extremes", label_to_color=model_label_to_color,
+                overwrite=options.get("overwrite_station_plots", False))
         else:
             label_to_year_to_extreme = annual_extreme_events.calculate_annual_extreme_errors(
                 model_label_to_series, extreme_options)
         
 
+
+    if not render:
+        return _station_score_table(model_label_to_color, model_label_to_series)[0], label_to_year_to_extreme
 
     same_mod = len(set(model_label_list)) == 1
 
@@ -292,11 +314,7 @@ def plot_time_series_for_station_many_models(swl_list, st_id,
     print(f"{st_id = }; {len(model_label_to_series) = }")
     label_to_scores = draw_mpl_table(model_label_to_color, model_label_to_series)
 
-    if img_dir is not None:
-        img_dir = Path(img_dir) / "static"
-        img_dir.mkdir(exist_ok=True, parents=True)
-
-    img_file = img_dir / f"{st_id}_{stname_to_fname2(station_dict[st_id])}.{plot_file_format}"
+    img_file.parent.mkdir(exist_ok=True, parents=True)
     fig.savefig(str(img_file), 
                 bbox_inches="tight",
                 transparent=False)
@@ -340,14 +358,16 @@ def plot_bias_time_series_for_station_many_models(swl_list, st_id, station_dict=
     else:
         out_img = img_dir / f"bias_{st_id}_{stname_to_fname2(station_dict[st_id])}_rollmean{apply_nd_running_mean}d.{plot_file_format}"
 
+    render = should_plot_station(out_img, options)
     if isinstance(run_freq_hours, int):
         run_freq_hours = {label: run_freq_hours for label in model_label_list}
 
     model_label_to_color = OrderedDict(zip(model_label_list, model_colors))
     model_label_to_series = OrderedDict()
 
-    fig = plt.figure(figsize=options.get("b2b_timeseries_figsize", (13.5, 6)), dpi=96)
-    axes = [fig.gca()]
+    if render:
+        fig = plt.figure(figsize=options.get("b2b_timeseries_figsize", (13.5, 6)), dpi=96)
+        axes = [fig.gca()]
 
     mod_col_name = f"mod{member_id}"
     obs_col_name = "obs"
@@ -378,9 +398,9 @@ def plot_bias_time_series_for_station_many_models(swl_list, st_id, station_dict=
             to_plot = to_plot - to_plot.rolling(
                 timedelta(days=remove_ndays_mean)).mean()
 
-        to_plot.plot(ax=axes[0], color=model_color, 
-                     legend=False, 
-                     grid=True, linewidth=linewidth)
+        if render:
+            to_plot.plot(ax=axes[0], color=model_color,
+                         legend=False, grid=True, linewidth=linewidth)
 
         model_label_to_series[model_label] = st_sel_mod[mod_col_name]
         if not obs_col_name in model_label_to_series:
@@ -388,6 +408,9 @@ def plot_bias_time_series_for_station_many_models(swl_list, st_id, station_dict=
         else:
             model_label_to_series[obs_col_name] = model_label_to_series[obs_col_name].combine_first(
                 st_sel_mod[obs_col_name])
+
+    if not render:
+        return _station_score_table(model_label_to_color, model_label_to_series)[0]
 
     same_mod = len(set(model_label_list)) == 1
 
@@ -415,12 +438,7 @@ def plot_bias_time_series_for_station_many_models(swl_list, st_id, station_dict=
     return label_to_scores
 
 
-def draw_mpl_table(lab_to_color: dict, lab_to_series: dict, ax: Axes | None = None):
-
-    if ax is None:
-        ax = plt.gca()
-
-    columns = (r"$\gamma^2$", r"$\sigma_{\varepsilon}$", r"corr.")
+def _station_score_table(lab_to_color: dict, lab_to_series: dict):
     rows = [rk for rk in lab_to_color]
     cell_text = []
 
@@ -454,6 +472,16 @@ def draw_mpl_table(lab_to_color: dict, lab_to_series: dict, ax: Axes | None = No
                                 "mePmO": (mod - obs_sel).mean(),
                                 "count": len(indices)}
 
+    return label_to_scores, cell_text
+
+
+def draw_mpl_table(lab_to_color: dict, lab_to_series: dict, ax: Axes | None = None):
+    if ax is None:
+        ax = plt.gca()
+
+    label_to_scores, cell_text = _station_score_table(lab_to_color, lab_to_series)
+    columns = (r"$\gamma^2$", r"$\sigma_{\varepsilon}$", r"corr.")
+    rows = [rk for rk in lab_to_color]
     t = ax.table(
         cellText=cell_text,
         rowLabels=rows,
@@ -504,6 +532,10 @@ def plot_time_series_for_station_many_models_one_plot_per_fc(swl_list, st_id, st
 
     gs = GridSpec(nrows=2, ncols=1, hspace=0.4)
     for do, st_sel in st_sel_by_station.groupby("dateo"):
+        fmt = options.get(default_params.OptionNames.PLOT_FILE_FMT, "png")
+        img_file = img_dir / f"{st_id}_{do:%Y%m%d%H}.{fmt}"
+        if not should_plot_station(img_file, options):
+            continue
 
         # don't plot forecasts with almost no data
         if fc_length_counts[do] <= fc_min_length_to_plot:
@@ -598,8 +630,7 @@ def plot_time_series_for_station_many_models_one_plot_per_fc(swl_list, st_id, st
         if ylim is not None:
             axes[0].set_ylim(*ylim)
 
-        fmt = options.get(default_params.OptionNames.PLOT_FILE_FMT, "png")
-        plt.savefig(img_dir / f"{st_id}_{do:%Y%m%d%H}.{fmt}",
+        plt.savefig(img_file,
                     bbox_inches="tight", transparent=True)
         plt.close(axes[0].figure)
 

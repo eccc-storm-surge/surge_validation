@@ -323,3 +323,18 @@ def test_seasonal_plots_do_not_recompute_annual_extremes(tmp_path, monkeypatch):
         {"options": options, "st_time": None, "en_time": None})
     assert observed_options == [options, {}]
     assert "b2b_annual_extremes" in options
+
+
+def test_annual_map_colorbars_are_capped_at_3m(tmp_path, monkeypatch):
+    captured = {}
+    monkeypatch.setattr(maps, "plot_score_maps_vs_ref",
+                        lambda *args, **kwargs: captured.update(kwargs["score_clevs"]))
+    monkeypatch.setattr(maps, "plot_best_model_maps", lambda *args, **kwargs: None)
+    errors = {"a": {"A": {2020: {"max": 10.}}, "B": {2020: {"max": 20.}}},
+              "b": {"A": {2020: {"max": 1.}}, "B": {2020: {"max": 1.5}}}}
+    extremes.plot_annual_extreme_maps(
+        errors, ["A", "B"], {}, tmp_path,
+        {"b2b_ref_label": "A", "b2b_annual_extremes": {"extreme_types": ["max"]}})
+    assert captured["annual_max"][-1] == 3.0
+    assert captured["annual_max_diff"][0] == -0.5
+    assert captured["annual_max_diff"][-1] == 0.5

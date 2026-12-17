@@ -91,10 +91,34 @@ def _score_map_station_ids(station_info, station_to_scores):
     ).index
 
 
+def _map_title_label(label, prefix="", suffix=""):
+    name, separator, qualifier = label.rpartition(" (")
+    if separator and qualifier.endswith(")"):
+        return f"{prefix}{name}{suffix}\n({qualifier}"
+    return f"{prefix}{label}{suffix}"
+
+
+def _fit_map_titles(fig, axes):
+    renderer = RendererAgg(int(fig.bbox.width), int(fig.bbox.height), fig.dpi)
+    for ax in axes:
+        title_box = ax.title.get_window_extent(renderer)
+        cell = ax.get_subplotspec().get_position(fig)
+        left, right = fig.transFigure.transform([(cell.x0, 0), (cell.x1, 0)])[:, 0]
+        center = (title_box.x0 + title_box.x1) / 2
+        available_width = 1.8 * min(center - left, right - center)
+        if title_box.width > available_width > 0:
+            ax.title.set_fontsize(ax.title.get_fontsize() * available_width / title_box.width)
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+
+
 def _reference_line_station_ids(stids, order_file):
     if order_file is None:
         return list(stids)
 
+    # Relative paths are relative to the project root
+    order_file = PROJECT_ROOT / order_file
     order = pd.read_csv(order_file, dtype={"station_id": str}, keep_default_na=False)
     if "station_id" not in order:
         raise ValueError(f"Station order file {order_file} must have a station_id column")
@@ -128,6 +152,8 @@ def plot_score_maps(station_to_scores,
     if plot_params is None:
         plot_params = {}
 
+    score_clevs = {**default_params.score_clevs, **plot_params.get("score_map_clevs", {})}
+
     img_dir.mkdir(exist_ok=True, )
 
     station_info_list = [get_stid_to_coord_mapping(data_path=data_paths[mod_label]) for mod_label in mod_labels]
@@ -157,6 +183,7 @@ def plot_score_maps(station_to_scores,
     dpi = plot_params.get("score_map_dpi", 96)
 
     fig = plt.figure(figsize=figsize, dpi=dpi)
+    map_axes = []
 
     val_mean = None
 
@@ -215,14 +242,15 @@ def plot_score_maps(station_to_scores,
 
             # plotting values
             ax = fig.add_subplot(gs[i, j], projection=projection)
+            map_axes.append(ax)
 
             extend = "max"
             if j < len(mod_labels):
-                clevs = default_params.score_clevs[score_id]
+                clevs = score_clevs[score_id]
                 cmap = mpl.colormaps.get_cmap("Oranges").resampled(len(clevs) - 1)
             else:
                 extend = "both"
-                clevs = default_params.score_clevs[f"{score_id}_diff"]
+                clevs = score_clevs[f"{score_id}_diff"]
                 cmap = mpl.colormaps.get_cmap("seismic").resampled(len(clevs) - 1)
 
             norm = BoundaryNorm(clevs, cmap.N)
@@ -294,12 +322,14 @@ def plot_score_maps(station_to_scores,
             # set pannel titles
             if j < len(mod_labels):
                 if i == 0:
-                    ax.set_title(mod_label + "\n" + fr"$\overline{{{SCORE_LABELS[score_id]}}} = {val_mean:.3e}$")
+                    ax.set_title(_map_title_label(mod_label) + "\n" +
+                                 fr"$\overline{{{SCORE_LABELS[score_id]}}} = {val_mean:.3e}$")
                 else:
                     ax.set_title(fr"$\overline{{{SCORE_LABELS[score_id]}}} = {val_mean:.3e}$")
             else:
                 if i == 0:
-                    ax.set_title(mod_label)
+                    ax.set_title(fr"$\Delta$[{_map_title_label(mod_labels[1])} -" +
+                                 f"\n{_map_title_label(mod_labels[0])}]")
 
             bbox_props = dict(boxstyle="round", fc="w", ec="0.5", alpha=0.9)
 
@@ -322,6 +352,7 @@ def plot_score_maps(station_to_scores,
                 logger.info(f"There is only 1 unique model label ({mod_label}), only plotting its scores.")
                 break
 
+    _fit_map_titles(fig, map_axes)
     img = img_dir / f"map_scores{map_label}_{'-'.join(score_ids)}.pdf"
     
     # fig.tight_layout()
@@ -405,6 +436,8 @@ def plot_score_maps_vs_ref(station_to_scores,
                        for stid in stids], dtype=float)
     if score_clevs is None:
         score_clevs = default_params.score_clevs
+    score_clevs = {**score_clevs, **plot_params.get("score_map_clevs", {})}
+    ref_clevs = {**score_clevs, **plot_params.get("score_map_ref_clevs", {})}
 
     column_labels = [ref_label] + other_labels
 
@@ -431,7 +464,7 @@ def plot_score_maps_vs_ref(station_to_scores,
             val_mean = np.average(vals[valid], weights=counts[valid]) if valid.any() else np.nan
 
             if is_ref:
-                clevs = score_clevs[score_id]
+                clevs = ref_clevs[score_id]
                 cmap = mpl.colormaps.get_cmap("Oranges").resampled(len(clevs) - 1)
                 extend = "max"
             else:
@@ -466,7 +499,9 @@ def plot_score_maps_vs_ref(station_to_scores,
 
             title = fr"$\overline{{{SCORE_LABELS[score_id]}}} = {val_mean:.3e}$"
             if i == 0:
-                title = (f"ref = {lbl}" if is_ref else fr"$\Delta$[{lbl} - ref]") + "\n" + title
+                label_title = (_map_title_label(lbl, prefix="ref=") if is_ref else
+                               _map_title_label(lbl, suffix="-ref"))
+                title = label_title + "\n" + title
             ax.set_title(title)
 
             if is_ref:
@@ -490,15 +525,7 @@ def plot_score_maps_vs_ref(station_to_scores,
             handles, labels = line_ax.get_legend_handles_labels()
             legend_ax.legend(handles, labels, loc="center left")
 
-    renderer = RendererAgg(int(fig.bbox.width), int(fig.bbox.height), fig.dpi)
-    for ax in map_axes:
-        title_box = ax.title.get_window_extent(renderer)
-        cell = ax.get_subplotspec().get_position(fig)
-        left, right = fig.transFigure.transform([(cell.x0, 0), (cell.x1, 0)])[:, 0]
-        center = (title_box.x0 + title_box.x1) / 2
-        available_width = 1.8 * min(center - left, right - center)
-        if title_box.width > available_width > 0:
-            ax.title.set_fontsize(ax.title.get_fontsize() * available_width / title_box.width)
+    _fit_map_titles(fig, map_axes)
 
     out_file = img_dir / f"map_scores_vs_ref{map_label}_{'-'.join(score_ids)}.pdf"
     fig.savefig(out_file, bbox_inches="tight", facecolor="white", transparent=False)
@@ -511,7 +538,8 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
                          plot_params=None, score_ids=None):
     """Plot each station's lowest finite error and the fraction won by each model.
 
-    Exact ties are a separate category. Stations without coordinates or any finite
+    Stations where the best and second-best scores are within 5% of the best score
+    are grouped as "No clear best". Stations without coordinates or any finite
     score for the metric are excluded from both the map and its percentages.
     """
     if plot_params is None:
@@ -523,8 +551,17 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
     model_colors = default_params.get_color_list()
     if len(mod_labels) > len(model_colors):
         raise ValueError(f"Only {len(model_colors)} distinct model colors are available")
-    colors = model_colors[:len(mod_labels)] + ["black"]
-    category_labels = mod_labels + ["Tie"]
+    no_clear_best_color = "#808080"
+    # Reserve gray exclusively for "No clear best", including when a custom
+    # model palette contains a gray entry.
+    model_colors = [
+        color for color in model_colors
+        if max(mpl.colors.to_rgb(color)) - min(mpl.colors.to_rgb(color)) >= 0.15
+    ]
+    if len(mod_labels) > len(model_colors):
+        raise ValueError("Not enough non-gray colors are available for the model labels")
+    colors = model_colors[:len(mod_labels)] + [no_clear_best_color]
+    category_labels = mod_labels + ["No clear best"]
 
     station_info = None
     for label in mod_labels:
@@ -555,10 +592,18 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
                     valid.append((index, value))
             if not valid:
                 continue
-            minimum = min(value for _, value in valid)
-            best = [index for index, value in valid if value == minimum]
+            ranked = sorted(valid, key=lambda item: item[1])
+            minimum = ranked[0][1]
+            no_clear_best = False
+            if len(ranked) > 1:
+                second_best = ranked[1][1]
+                relative_difference = (
+                    0.0 if second_best == minimum else
+                    (abs(second_best - minimum) / minimum if minimum != 0 else np.inf)
+                )
+                no_clear_best = relative_difference <= 0.05
             station_ids.append(stid)
-            winners.append(best[0] if len(best) == 1 else len(mod_labels))
+            winners.append(len(mod_labels) if no_clear_best else ranked[0][0])
 
         if not winners:
             warnings.warn(f"No stations with coordinates and finite {score_id} scores; skipping best-model map")
@@ -579,7 +624,8 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
             ]
             if counts[-1]:
                 handles.append(mpl.patches.Patch(
-                    color=colors[-1], label=f"Tie ({counts[-1]}, {100 * counts[-1] / len(winners):.1f}%)"))
+                    color=colors[-1],
+                    label=f"No clear best ({counts[-1]}, {100 * counts[-1] / len(winners):.1f}%)"))
             pie_ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.05))
             pie_ax.set_title(f"Best model at {len(winners)} stations")
 

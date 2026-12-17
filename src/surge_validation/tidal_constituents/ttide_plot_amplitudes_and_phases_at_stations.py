@@ -3,6 +3,7 @@ Plot amplitudes and phases for different constituents calculated by ttide
 for different obs points
 """
 from collections import OrderedDict
+from surge_validation.utils.station_plots import should_plot_station
 from datetime import timedelta
 from pathlib import Path
 import typing
@@ -235,11 +236,6 @@ def plot_ttide_tide_spectra(lbl_to_station_to_ts: dict, img_dir: Path,
 
     station_id_to_coords = {}
 
-    # cleanup the image dir
-    for f in img_dir.iterdir():
-        if f.is_file():
-            f.unlink()
-
     _lbl_to_color = lbl_to_color.copy()
     _lbl_to_color.update({
         io_manager.OBS_COL_NAME: "k"
@@ -297,6 +293,12 @@ def plot_ttide_tide_spectra(lbl_to_station_to_ts: dict, img_dir: Path,
 
     # plotting =====================
     for station_id, tide_props_mod in all_tide_props_mod.items():
+        img_file = img_dir / f"{station_id}_{stname_to_fname2(station_dict[station_id])}.{plot_file_format}"
+        if not should_plot_station(img_file, options):
+            tide_props_mod.update(
+                {io_manager.OBS_COL_NAME: all_tide_props_obs[station_id][next(k for k in all_tide_props_obs[station_id])]}
+            )
+            continue
 
         fig = plt.figure(figsize=(14, 10), dpi=120, constrained_layout=True)
         gs = GridSpec(3, 1, hspace=0.3)
@@ -370,7 +372,6 @@ def plot_ttide_tide_spectra(lbl_to_station_to_ts: dict, img_dir: Path,
 
         ax_amp.legend(bbox_to_anchor=(1.05, 1), loc="upper left")
 
-        img_file = img_dir / f"{station_id}_{stname_to_fname2(station_dict[station_id])}.{plot_file_format}"
         fig.tight_layout()
         fig.savefig(img_file, bbox_inches="tight", transparent=True)
         plt.close(fig)

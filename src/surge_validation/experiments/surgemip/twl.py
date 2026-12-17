@@ -10,6 +10,7 @@ from cartopy.crs import Robinson
 from surge_validation import io_manager
 from surge_validation.config import default_params
 from datetime import datetime
+import numpy as np
 import pandas as pd
 
 from surge_validation.config.default_params import OptionNames
@@ -64,17 +65,29 @@ def fc(station_dict=default_params.station_dict,
 
     options = {
         "b2b_ref_label": ref_label,
+        "b2b_station_order_file": "config/sorted_GESLA.csv",
         "plot_best_model_maps": True,
         "do_full_forecast_timeseries": False,
         "calculate_scores": False,
+        "overwrite_station_plots": True,
         "do_b2b_timeseries": True,
         "b2b_split_seasons": b2b_split_seasons,
         "score_map_figsize": (30, 10),
-        "score_map_marker_size": 5,
+        "score_map_marker_size": 7.5,
         "score_map_colorbar_fraction": "8%",
         "score_map_fontsize": 13,
         "score_map_projection":  Robinson(),
         "score_map_colorbar_position": "bottom",
+        "score_map_clevs": {
+            "rmse": np.linspace(0, 1, 11),
+            "rmse_diff": np.linspace(-0.5, 0.5, 22),
+            "sigma": np.linspace(0, 1, 11),
+            "sigma_diff": np.linspace(-0.5, 0.5, 22),
+        },
+        "score_map_ref_clevs": {
+            "rmse": np.linspace(0, 0.5, 11),
+            "sigma": np.linspace(0, 0.5, 11),
+        },
         "plot_spectra": True,
         "plot_tide_constituents": True,
         # number of forecasts to ignore to avoid transients from filtering
@@ -89,6 +102,7 @@ def fc(station_dict=default_params.station_dict,
             "n_extremes_per_year": 3,
             "extreme_types": ["min", "max"],
             "max_event_duration": pd.Timedelta(hours=24),
+            "plot_per_station": True,
         }
 
     }

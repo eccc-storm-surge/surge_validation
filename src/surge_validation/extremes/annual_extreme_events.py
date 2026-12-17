@@ -5,6 +5,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.ticker import MaxNLocator
+from surge_validation.utils.station_plots import should_plot_station
+
+# colorbar limit (m) for annual extreme error maps; larger values use the extend arrows
+MAX_COLORBAR_ERROR = 3.0
+
+# colorbar limit (m) for annual extreme error difference maps (vs reference)
+MAX_COLORBAR_ERROR_DIFF = 0.5
+
+# y-axis limit (m) for the annual extreme error box plots; station/model points
+# exceeding this are written to cumsum_error_too_big.csv next to the plot file
+MAX_BOX_PLOT_CUMSUM_ERROR = 2.0
 
 
 def calculate_annual_extreme_errors(model_label_to_series: dict[str, pd.Series],
@@ -61,7 +72,8 @@ def plot_annual_extremes(model_label_to_series: dict[str, pd.Series],
                          station_name: str,
                          label_to_color: dict,
                          options: dict,
-                         img_dir: Path):
+                         img_dir: Path,
+                         overwrite: bool = False):
     """Plot annual sums of absolute errors for observed extreme events."""
     label_to_color.setdefault("obs", "k")
     errors = calculate_annual_extreme_errors(model_label_to_series, options)
@@ -69,6 +81,9 @@ def plot_annual_extremes(model_label_to_series: dict[str, pd.Series],
     img_dir.mkdir(parents=True, exist_ok=True)
 
     for et in options["extreme_types"]:
+        img_file = img_dir / f"{station_id}_{et}.png"
+        if not should_plot_station(img_file, {"overwrite_station_plots": overwrite}):
+            continue
         fig, ax = plt.subplots()
         try:
             for label, year_scores in errors.items():
@@ -81,7 +96,7 @@ def plot_annual_extremes(model_label_to_series: dict[str, pd.Series],
             if errors:
                 ax.legend(bbox_to_anchor=(0, -0.2), loc="upper left", borderaxespad=0)
             ax.grid(True)
-            fig.savefig(img_dir / f"{station_id}_{et}.png", bbox_inches="tight")
+            fig.savefig(img_file, bbox_inches="tight")
         finally:
             plt.close(fig)
     return errors
@@ -143,6 +158,7 @@ def plot_all_stations_annual_extrema_scatter(stid_label_to_year_to_extreme,
             ax.set_xlabel("Year")
             ax.set_ylabel("Sum of |model - observation| (m)")
             ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+            ax.set_ylim(0, MAX_BOX_PLOT_CUMSUM_ERROR)
             ax.legend(bbox_to_anchor=(0, -0.2), loc="upper left", borderaxespad=0)
             ax.grid(True, axis="y")
             # Shade alternate years to separate the groups
@@ -151,6 +167,17 @@ def plot_all_stations_annual_extrema_scatter(stid_label_to_year_to_extreme,
             ax.set_xlim(years[0] - 0.5, years[-1] + 0.5)
             img_file = img_dir / f"scatter_all_stations_{et}_y{years[0]}-{years[-1]}.png"
             fig.savefig(img_file, bbox_inches="tight")
+            # record station/model points whose cumsum error exceeds the y-axis limit
+            too_big = [(stid, label, year, values[et])
+                       for stid, station_scores in stid_label_to_year_to_extreme.items()
+                       for label, year_scores in station_scores.items()
+                       for year, values in year_scores.items()
+                       if et in values and np.isfinite(values[et])
+                       and values[et] > MAX_BOX_PLOT_CUMSUM_ERROR]
+            if too_big:
+                csv_file = img_file.with_name("cumsum_error_too_big.csv")
+                pd.DataFrame(too_big, columns=["station_id", "model", "year", "cumsum_error"]) \
+                    .to_csv(csv_file, index=False)
         finally:
             plt.close(fig)
 
@@ -198,8 +225,9 @@ def plot_annual_extreme_maps(station_errors, model_labels, data_paths, img_dir, 
                            and np.isfinite(station[ref_label][score_id])]
             if len(model_labels) > 1 and not differences:
                 warnings.warn(f"No finite {score_id} differences from the reference")
-            ref_max = max(reference) or 1.0
-            diff_max = max((abs(value) for value in differences), default=0.0) or 1.0
+            ref_max = min(max(reference) or 1.0, MAX_COLORBAR_ERROR)
+            diff_max = min(max((abs(value) for value in differences), default=0.0) or 1.0,
+                           MAX_COLORBAR_ERROR_DIFF)
             levels = {score_id: np.linspace(0, ref_max, 6),
                       f"{score_id}_diff": np.linspace(-diff_max, diff_max, 8)}
             b2b_scores_scatter.plot_score_maps_vs_ref(

@@ -168,9 +168,6 @@ def compare_forecast(station_dict=default_params.station_dict,
         ts_plots_dir = img_dir / f"timeseries_b2b_{b2b_cutoff_hours_token}"
         ts_plots_dir.mkdir(exist_ok=True, parents=True)
 
-        # cleanup old plots
-        cleanup_out_dir(ts_plots_dir)
-
         annual_extreme_results = {}
         station_scores, season_to_stid_to_score = compare_sims_timeseries_back2back(lbl_to_data, exp_id_to_color,
                                                                                     ts_plots_dir,

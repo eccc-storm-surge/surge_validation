@@ -13,8 +13,9 @@ legend, avoiding overlapping labels for small slices. Only finite scores
 are compared; exact ties form a separate category, and stations without
 coordinates or any finite score for that metric are omitted.
 
-On score maps relative to a reference, `ref = LABEL` identifies the reference
-column; other columns show `Δ[LABEL - ref]`. Below each score's maps, a line
+On score maps relative to a reference, `ref=LABEL` identifies the reference
+column; other columns show `LABEL-ref`. Parenthesized label qualifiers are
+shown on a separate line. Below each score's maps, a line
 plot compares all models' differences from the reference at each station.
 By default station indices follow south-to-north order. Set
 `b2b_station_order_file` to a CSV with a `station_id` column to specify the
@@ -22,8 +23,18 @@ order; IDs must be nonempty and unique, and every plotted station must appear.
 Extra stations are ignored. Each reference-map PDF has a corresponding `.stations.csv` file
 mapping the zero-based indices to station IDs. Missing scores leave gaps in
 the lines.
+Existing nonempty per-station plots are reused by default; scores and summary
+maps are recalculated. Set `overwrite_station_plots` to `True` when inputs,
+models or plotting settings change, or use a new output directory. Empty files
+are regenerated. Reuse does not verify whether a plot matches the current data.
 Score-map stations are drawn from south to north. `score_map_marker_size` is
 a Matplotlib scatter area in points squared.
+Use `score_map_clevs` in `options` to override color boundaries for individual
+scores and their differences (for example, `rmse` and `rmse_diff`). Values
+outside the boundaries remain in the data and use the colorbar's extensions.
+`score_map_ref_clevs` separately overrides boundaries for the reference panel.
+The SurgeMIP TWL, tide, surge, filtered surge and daily-max surge experiments use 0–1 m for RMSE and sigma
+on score maps, 0–0.5 m for reference panels, and −1–1 m for differences.
 
 Annual extreme plots select the configured number of observed minima and maxima
 per year, then match each to a model extreme within the configured event window.

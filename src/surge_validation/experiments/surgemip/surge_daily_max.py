@@ -9,6 +9,7 @@ from cartopy.crs import Robinson
 from surge_validation import io_manager
 from surge_validation.config import default_params
 from datetime import datetime
+import numpy as np
 import pandas as pd
 
 from surge_validation.config.default_params import OptionNames
@@ -28,7 +29,7 @@ def fc(station_dict=default_params.station_dict,
     st_s = f"{st_date:%Y%m%d%H}"
     en_s = f"{en_date:%Y%m%d%H}"
 
-    label = f"{exp_id}_{st_s}_{en_s}_V8"
+    label = f"{exp_id}_{st_s}_{en_s}_V9"
     img_dir = Path(f"data/plots/surgemip/{label}")
 
     ref_label = "ECCC_GDSPS (Surge)"
@@ -38,7 +39,8 @@ def fc(station_dict=default_params.station_dict,
         "UND-ANL_GADCIRC-btp (Surge)": inp_data_root / "merged_UND-ANL_GADCIRC-btp_2013-2018.dat",
         "GOOGLE-50KM (Surge)": inp_data_root / "merged_GOOGLE_50KM_PREDICTIONS_2013-2018.dat",
         "GTSM (Surge)": inp_data_root / "merged_GTSM_2013-2018.dat",
-        "IHCantabria_ERA5 (Surge)": inp_data_root / "merged_IHCantabria_ERA5_2013-2018.dat",
+        "IHCantabria (Surge)": inp_data_root / "merged_IHCantabria_2013-2018.dat",
+        "IHCantabria_ADCIRC (Surge)": inp_data_root / "merged_IHCantabria_ADCIRC_2013-2018.dat",
         "JRC (Surge)": inp_data_root / "merged_JRC_2013-2018.dat" # keep this last for consistency with the order of the other experiments
         # ("ECCC_GDSPS_nofilt (Surge)", inp_data_root / "merged_ECCC_GDSPS_nofilt_2013-2018.dat"),
     }
@@ -64,18 +66,30 @@ def fc(station_dict=default_params.station_dict,
 
     options = {
         "b2b_ref_label": ref_label,
+        "b2b_station_order_file": "config/sorted_GESLA.csv",
         "plot_best_model_maps": True,
         "do_full_forecast_timeseries": False,
         "calculate_scores": False,
+        "overwrite_station_plots": True,
         "do_b2b_timeseries": True,
         "b2b_timeseries_min_dt": pd.Timedelta(hours=24),
         "b2b_split_seasons": b2b_split_seasons,
         "score_map_figsize": (25, 10),
-        "score_map_marker_size": 5,
+        "score_map_marker_size": 7.5,
         "score_map_colorbar_fraction": "8%",
         "score_map_fontsize": 13,
         "score_map_projection":  Robinson(),
         "score_map_colorbar_position": "bottom",
+        "score_map_clevs": {
+            "rmse": np.linspace(0, 1, 11),
+            "rmse_diff": np.linspace(-0.5, 0.5, 22),
+            "sigma": np.linspace(0, 1, 11),
+            "sigma_diff": np.linspace(-0.5, 0.5, 22),
+        },
+        "score_map_ref_clevs": {
+            "rmse": np.linspace(0, 0.5, 11),
+            "sigma": np.linspace(0, 0.5, 11),
+        },
         "plot_spectra": False,
         "plot_tide_constituents": False,
         # number of forecasts to ignore to avoid transients from filtering
@@ -90,6 +104,7 @@ def fc(station_dict=default_params.station_dict,
             "n_extremes_per_year": 3,
             "extreme_types": ["min", "max"],
             "max_event_duration": pd.Timedelta(hours=24),
+            "plot_per_station": True,
         }
     }
 

@@ -2,6 +2,8 @@ import matplotlib
 matplotlib.use("Agg")
 
 from io import BytesIO
+from datetime import datetime
+from importlib import import_module
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -58,10 +60,56 @@ def test_reference_map_titles_fit_columns(tmp_path, monkeypatch, figsize, colorb
         plot_params={"score_map_figsize": figsize, "score_map_colorbar_position": colorbar_position},
     )
 
-    assert title_groups[0].startswith(f"ref = {labels[0]}\n")
+    assert title_groups[0].startswith("ref=ECCC_GDSPS\n(Surge)\n")
     for label, title in zip(labels[1:], title_groups[1:len(labels)]):
-        assert title.startswith(fr"$\Delta$[{label} - ref]" + "\n")
+        assert title.startswith(label.removesuffix(" (Surge)") + "-ref\n(Surge)\n")
     assert (tmp_path / "map_scores_vs_ref_rmse-sigma.pdf").is_file()
+
+
+def test_score_map_titles_fit_columns(tmp_path, monkeypatch):
+    labels = ["ECCC_GDSPS (SURGE_FLT_LOWFREQ)",
+              "UND-ANL_GADCIRC-btp (SURGE_FLT_LOWFREQ)",
+              "GOOGLE-50KM (SURGE_FLT_LOWFREQ)",
+              "GTSM (SURGE_FLT_LOWFREQ)",
+              "IHCantabria_ERA5 (SURGE_FLT_LOWFREQ)"]
+    coords = pd.DataFrame({"lat": [45.], "lon": [-60.]}, index=["station"])
+    monkeypatch.setattr(maps, "get_stid_to_coord_mapping", lambda data_path: coords)
+    monkeypatch.setattr(GeoAxes, "coastlines", lambda *args, **kwargs: None)
+    monkeypatch.setattr(GeoAxes, "add_feature", lambda *args, **kwargs: None)
+    original_savefig = Figure.savefig
+
+    def check_titles(fig, *args, **kwargs):
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        axes = [ax for ax in fig.axes if isinstance(ax, GeoAxes)]
+        boxes = [ax.title.get_window_extent(renderer) for ax in axes[:len(labels) + 1]]
+        assert all(not left.overlaps(right) for left, right in zip(boxes, boxes[1:]))
+        for label, ax in zip(labels, axes):
+            assert ax.get_title().startswith(label.replace(" (", "\n(", 1) + "\n")
+        return original_savefig(fig, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", check_titles)
+    scores = {"station": {label: {"rmse": 0.1, "count": 1} for label in labels}}
+    maps.plot_score_maps(scores, labels, {label: label for label in labels}, tmp_path,
+                         score_ids=["rmse"], plot_params={"score_map_figsize": (12, 8)})
+
+
+@pytest.mark.parametrize("experiment", ["tide", "surge_flt_lowfreq"])
+def test_tide_and_filtered_surge_enable_reference_maps(monkeypatch, experiment):
+    module = import_module(f"surge_validation.experiments.surgemip.{experiment}")
+    captured = {}
+    monkeypatch.setattr(module.io_manager, "get_station_id_intersect", lambda paths: [])
+    monkeypatch.setattr(module, "compare_forecast", lambda **kwargs: captured.update(kwargs))
+    monkeypatch.setattr(module.default_params, "vname_to_limits", {})
+    module.fc(station_dict={}, st_date=datetime(2013, 1, 1), en_date=datetime(2018, 12, 31))
+    options = captured["options"]
+    assert options["b2b_ref_label"] in captured["exp_id_to_path"]
+    assert options["b2b_ref_label"].startswith("ECCC_GDSPS")
+    assert options["b2b_station_order_file"] == "config/sorted_GESLA.csv"
+    assert options["plot_best_model_maps"]
+    assert options["plot_spectra"]
+    assert options["plot_tide_constituents"] is (experiment == "tide")
+    assert bool(options["b2b_split_seasons"]) is (experiment == "surge_flt_lowfreq")
 
 
 @pytest.mark.parametrize("vs_ref", [False, True])
@@ -178,3 +226,45 @@ def test_reference_map_has_opaque_white_background(tmp_path, monkeypatch):
     scores = {"s": {"A": {"rmse": 1., "count": 1}, "B": {"rmse": 2., "count": 1}}}
     maps.plot_score_maps_vs_ref(scores, ["A", "B"], {"A": "a", "B": "b"},
                                 tmp_path, score_ids=["rmse"])
+
+
+@pytest.mark.parametrize("experiment", ["twl", "surge", "surge_daily_max", "tide", "surge_flt_lowfreq"])
+@pytest.mark.parametrize("vs_ref", [False, True])
+def test_surgemip_rmse_and_sigma_colorbar_limits(tmp_path, monkeypatch, experiment, vs_ref):
+    module = import_module(f"surge_validation.experiments.surgemip.{experiment}")
+    captured_options = {}
+    monkeypatch.setattr(module.io_manager, "get_station_id_intersect", lambda paths: [])
+    monkeypatch.setattr(module, "compare_forecast",
+                        lambda **kwargs: captured_options.update(kwargs["options"]))
+    monkeypatch.setattr(module.default_params, "vname_to_limits", {})
+    module.fc(station_dict={}, st_date=datetime(2013, 1, 1), en_date=datetime(2018, 12, 31))
+    captured_options.pop("b2b_station_order_file")
+
+    coords = pd.DataFrame({"lat": [0.], "lon": [1.]}, index=["s"])
+    monkeypatch.setattr(maps, "get_stid_to_coord_mapping", lambda data_path: coords)
+    monkeypatch.setattr(GeoAxes, "coastlines", lambda *args, **kwargs: None)
+    monkeypatch.setattr(GeoAxes, "add_feature", lambda *args, **kwargs: None)
+    original_scatter = GeoAxes.scatter
+    calls = []
+
+    def capture(ax, *args, **kwargs):
+        calls.append((kwargs["norm"].boundaries.copy(), kwargs["c"], kwargs["cmap"]))
+        return original_scatter(ax, *args, **kwargs)
+
+    monkeypatch.setattr(GeoAxes, "scatter", capture)
+    scores = {"s": {"A": {"rmse": 1.5, "sigma": 1.4, "count": 1},
+                    "B": {"rmse": 0.1, "sigma": 0.1, "count": 1}}}
+    fn = maps.plot_score_maps_vs_ref if vs_ref else maps.plot_score_maps
+    fn(scores, ["A", "B"], {"A": "a", "B": "b"}, tmp_path,
+       score_ids=["rmse", "sigma"], plot_params=captured_options)
+
+    ncols = 2 if vs_ref else 3
+    for row in range(2):
+        absolute = calls[row * ncols]
+        diff = calls[row * ncols + ncols - 1]
+        assert absolute[0][[0, -1]] == pytest.approx([0, 0.5 if vs_ref else 1])
+        assert absolute[1][0] > 1
+        assert diff[0][[0, -1]] == pytest.approx([-0.5, 0.5])
+        assert diff[1][0] <= -0.5
+        assert (len(diff[0]) - 1) % 2 == 1
+        np.testing.assert_allclose(diff[2](0.5)[:3], [1, 1, 1], atol=0.01)
