@@ -538,7 +538,7 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
                          plot_params=None, score_ids=None):
     """Plot each station's lowest finite error and the fraction won by each model.
 
-    Stations where the best and second-best scores are within 5% of the best score
+    Stations where the best and second-best scores are within 2% of the best score
     are grouped as "No clear best". Stations without coordinates or any finite
     score for the metric are excluded from both the map and its percentages.
     """
@@ -601,7 +601,7 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
                     0.0 if second_best == minimum else
                     (abs(second_best - minimum) / minimum if minimum != 0 else np.inf)
                 )
-                no_clear_best = relative_difference <= 0.05
+                no_clear_best = relative_difference <= 0.02
             station_ids.append(stid)
             winners.append(len(mod_labels) if no_clear_best else ranked[0][0])
 
