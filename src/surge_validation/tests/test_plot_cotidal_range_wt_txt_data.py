@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -5,10 +6,24 @@ import numpy as np
 from matplotlib import cm
 from matplotlib.gridspec import GridSpec
 
-from surge_validation.bc_tests.tide_perturb import read_wt_lon_lat, get_projection
+import pytest
+
+# scratch plotting of WebTide perturbation output. Its inputs live in two other
+# checkouts (/home/olh001/Python/surge_validation and /home/olh001/C_CPP), so
+# they are present on some machines and absent on others, and the test writes
+# plots, so it only runs when it is asked for.
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("SURGEMIP_RUN_LEGACY_TESTS"),
+    reason="legacy scratch plot; set SURGEMIP_RUN_LEGACY_TESTS=1 to run it",
+)
 
 
 def test():
+    # read_wt_lon_lat and get_projection live in the submodule of the same name;
+    # the tide_perturb package __init__ does not re-export them
+    from surge_validation.bc_tests.tide_perturb.plot_cotidal_range_wt_txt_data import (
+        read_wt_lon_lat, get_projection)
+
     # inp_dir = Path("/home/olh001/.suites/resps_tides_perturb_nwatl/forecast/constants/wt_perturbations")
     inp_dir = Path("/home/olh001/Python/surge_validation/data/wt_perturbations_nwatl_1.0.3_O1")
 

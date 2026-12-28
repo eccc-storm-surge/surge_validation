@@ -1,15 +1,28 @@
 from pathlib import Path
 
+import pytest
+
 from surge_validation.config import default_params
-from surge_validation.detiding_validation import compare_2_simulations
+
+# scratch comparison against SSM output supplied from outside this repository
+SWL_PATH = ("/home/olh001/MATLAB/detide/data/SSM_from_Natacha/SSM/RESPS/"
+            "prep_for_ensemble_R_verif/surge_ensemble_jf2017.dat")
+
+pytestmark = pytest.mark.skipif(
+    not Path(SWL_PATH).exists(),
+    reason=f"needs SSM output that is not in this repository: {SWL_PATH}",
+)
 
 
 def test():
-    img_dir = Path("data/plots/rdsps_parallel_vs_operational_std_gamma_test_2017")
-    swl_path_old = "/home/olh001/MATLAB/detide/data/SSM_from_Natacha/SSM/RESPS/prep_for_ensemble_R_verif/surge_ensemble_jf2017.dat"
-    swl_path_new = "/home/olh001/MATLAB/detide/data/SSM_from_Natacha/SSM/RESPS/prep_for_ensemble_R_verif/surge_ensemble_jf2017.dat"
+    # compare_2_simulations left the detiding_validation package when that
+    # package was flattened into the top level in a023856
+    from surge_validation.surge_stats_entry import compare_2_simulations
 
-    compare_2_simulations(swl_path_old, swl_path_new, img_dir, station_dict=default_params.station_dict,
+    img_dir = Path("data/plots/rdsps_parallel_vs_operational_std_gamma_test_2017")
+
+    compare_2_simulations(SWL_PATH, SWL_PATH, img_dir,
+                          station_dict=default_params.station_dict,
                           label_new="Test", label_old="Test")
 
 
