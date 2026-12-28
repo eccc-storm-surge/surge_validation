@@ -175,11 +175,17 @@ def test_best_model_line_panel_is_opt_in_and_follows_map_order(tmp_path, monkeyp
     line_axes = _line_axes(captured[1])
     assert len(line_axes) == 1
     line_ax = line_axes[0]
-    assert line_ax.get_ylabel() == r"RMSE (m)"
+    # score labels carry LaTeX, so they must be inside math mode or they are
+    # printed literally: sigma arrives as \sigma_{{\varepsilon}}, not a symbol
+    assert line_ax.get_ylabel() == r"$RMSE$ (m)"
     # the model legend lives in its own row above the panel
-    legend_axes = [ax for ax in captured[1].axes if ax.get_title() == "RMSE by station"]
+    legend_axes = [ax for ax in captured[1].axes if ax.get_title() == r"$RMSE$ by station"]
     assert len(legend_axes) == 1
     assert [text.get_text() for text in legend_axes[0].get_legend().texts] == ["A", "B"]
+    # the curves are thin so that stacked stations stay visible, which would
+    # leave the legend swatches just as thin and the hues indistinguishable
+    assert [line.get_linewidth() for line in legend_axes[0].get_legend().legend_handles] == [
+        maps.SCORE_LEGEND_LINEWIDTH] * 2
     assert [line.get_label() for line in line_ax.lines] == ["A", "B"]
     colors = maps.default_params.get_color_list()
     assert [to_rgba(line.get_color()) for line in line_ax.lines] == [

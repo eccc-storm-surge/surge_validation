@@ -9,6 +9,7 @@ import cartopy
 import pandas as pd
 import numpy as np
 import matplotlib as mpl
+import matplotlib.lines
 import matplotlib.text
 from matplotlib.backends.backend_agg import RendererAgg
 from matplotlib.colors import BoundaryNorm
@@ -43,6 +44,8 @@ SCORE_MAP_FONT_SIZE = 15
 # matplotlib ignores fontweight inside mathtext, so the score values stay
 # regular; the labels, which matter more, all go bold
 SCORE_MAP_FONT_WEIGHT = "bold"
+# legend handles are drawn thicker than the curves, whose hues are close
+SCORE_LEGEND_LINEWIDTH = 3
 SCORE_MAP_ABS_COLORMAP = "Oranges"
 SCORE_MAP_DIFF_COLORMAP = "seismic"
 # ME(P-O) is signed, so its absolute panels need a diverging ramp as well
@@ -217,30 +220,58 @@ def _fit_map_titles(fig, axes):
             ax.title.set_fontsize(ax.title.get_fontsize() * available_width / title_box.width)
 
 
+def _thicker_legend_handles(handles, linewidth):
+    """Legend handles at ``linewidth``, whatever the plotted lines are.
+
+    The curves are drawn thin so that stacked stations stay visible, which makes
+    the legend swatches just as thin and the hues impossible to tell apart.
+    """
+    out = []
+    for handle in handles:
+        out.append(matplotlib.lines.Line2D([], [], color=handle.get_color(),
+                                           linestyle=handle.get_linestyle(),
+                                           linewidth=linewidth))
+    return out
+
+
 def _fit_legends(fig, legend_axes, min_fontsize=6.0):
-    """Shrink legends that are wider than the axes reserved for them.
+    """Shrink legends to fit their columns, at one size for the whole figure.
 
     ``bbox_inches="tight"`` grows the canvas but never moves artists, so a legend
     that overflows its column is painted over by the neighbouring panel. Long
     model names would otherwise silently swallow the map or the pie.
+
+    Every legend is fitted to its own column, but they are all then set to the
+    smallest size any of them needed: a pie legend at 7 pt beside a panel legend
+    at 12 pt reads as two figures stitched together.
     """
     renderer = RendererAgg(int(fig.bbox.width), int(fig.bbox.height), fig.dpi)
+    fitted = []
     for ax in legend_axes:
         legend = ax.get_legend()
         if legend is None or not legend.get_texts():
             continue
         cell = ax.get_subplotspec().get_position(fig)
         available = (cell.x1 - cell.x0) * fig.bbox.width
+        size = max(text.get_fontsize() for text in legend.texts)
         for _ in range(10):
+            for text in legend.texts:
+                text.set_fontsize(size)
             width = legend.get_window_extent(renderer).width
             if not np.isfinite(width) or width <= available:
                 break
-            scale = available / width
-            for text in legend.texts:
-                text.set_fontsize(max(text.get_fontsize() * scale, min_fontsize))
+            size = max(size * available / width, min_fontsize)
+        fitted.append((ax, legend, available, size))
+
+    if not fitted:
+        return
+    common = min(size for _, _, _, size in fitted)
+    for ax, legend, available, _ in fitted:
+        for text in legend.texts:
+            text.set_fontsize(common)
         if legend.get_window_extent(renderer).width > available:
             warnings.warn(f"The legend of {type(ax).__name__} needs more than "
-                          f"{available:.0f} px even at {min_fontsize:g} pt; widen its column "
+                          f"{available:.0f} px even at {common:.1f} pt; widen its column "
                           f"or shorten the labels")
 
 
@@ -661,7 +692,10 @@ def plot_score_maps_vs_ref(station_to_scores,
         line_ax.grid(True, alpha=0.3)
         if other_labels:
             handles, labels = line_ax.get_legend_handles_labels()
-            legend_ax.legend(handles, labels, loc="center left")
+            legend_ax.legend(
+                _thicker_legend_handles(handles, plot_params.get(
+                    "score_legend_linewidth", SCORE_LEGEND_LINEWIDTH)),
+                labels, loc="center left")
 
     _scale_map_fonts(fig, plot_params)
     _fit_map_titles(fig, map_axes)
@@ -696,7 +730,7 @@ def _plot_best_model_line_panel(fig, line_grid, station_ids, station_to_scores, 
     """
     legend_ax = fig.add_subplot(line_grid[0, 0])
     legend_ax.axis("off")
-    legend_ax.set_title(panel_params.get("title", fr"{SCORE_LABELS[score_id]} by station"))
+    legend_ax.set_title(panel_params.get("title", fr"${SCORE_LABELS[score_id]}$ by station"))
     line_ax = fig.add_subplot(line_grid[1, 0])
     stids = list(station_ids)
     values_per_model = []
@@ -708,7 +742,7 @@ def _plot_best_model_line_panel(fig, line_grid, station_ids, station_to_scores, 
                      color=colors[index], linewidth=panel_params.get("linewidth", 1),
                      alpha=panel_params.get("alpha", 0.7))
     line_ax.set_xlabel("Station index (0-based)")
-    line_ax.set_ylabel(fr"{SCORE_LABELS[score_id]} ({SCORE_UNITS[score_id]})")
+    line_ax.set_ylabel(fr"${SCORE_LABELS[score_id]}$ ({SCORE_UNITS[score_id]})")
     line_ax.grid(True, alpha=0.3)
     # RMSE spans two orders of magnitude across stations, so a linear axis
     # crushes the bulk of them into the bottom eighth of the panel and clips
@@ -720,7 +754,9 @@ def _plot_best_model_line_panel(fig, line_grid, station_ids, station_to_scores, 
         if line_limits is not None:
             line_ax.set_ylim(*line_limits)
     handles, labels = line_ax.get_legend_handles_labels()
-    legend_ax.legend(handles, labels, loc="center",
+    legend_ax.legend(_thicker_legend_handles(
+        handles, panel_params.get("legend_linewidth", SCORE_LEGEND_LINEWIDTH)),
+        labels, loc="center",
                      ncol=panel_params.get("legend_columns", len(mod_labels)),
                      frameon=panel_params.get("legend_frameon", False),
                      fontsize=panel_params.get("legend_fontsize", None))
@@ -828,7 +864,7 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
                 # panel legend above the panel, so neither is painted over by a
                 # neighbouring axes (bbox_inches="tight" grows the canvas only)
                 gs = fig.add_gridspec(2, 2, width_ratios=line_panel.get(
-                    "width_ratios", (1, 2.2)),
+                    "width_ratios", (1.8, 2.2)),
                     height_ratios=(1, line_panel.get("height_ratio", 0.6)),
                     wspace=0.15, hspace=line_panel.get("hspace", 0.25))
                 pie_grid = gs[0, 0].subgridspec(2, 1, height_ratios=line_panel.get(
