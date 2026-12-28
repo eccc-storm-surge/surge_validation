@@ -57,7 +57,7 @@ def fc(station_dict=default_params.station_dict,
     }
 
     # b2b_split_seasons = {
-    #     f"{t:%b}": (t.month, ) for t in pd.date_range(st_date, en_date, freq="m")
+    #     f"{t:%b}": (t.month, ) for t in pd.date_range(st_date, en_date, freq="ME")
     # }
 
     b2b_split_seasons = {}
@@ -66,15 +66,15 @@ def fc(station_dict=default_params.station_dict,
         "b2b_ref_label": ref_label,
         "b2b_station_order_file": "config/sorted_GESLA.csv",
         "plot_best_model_maps": True,
+        # per-station panel under the pie and the winner map
+        "best_model_line_panel": {},
         "do_full_forecast_timeseries": False,
         "calculate_scores": False,
         "overwrite_station_plots": True,
         "do_b2b_timeseries": True,
         "b2b_split_seasons": b2b_split_seasons,
         "score_map_figsize": (30, 10),
-        "score_map_marker_size": 7.5,
         "score_map_colorbar_fraction": "8%",
-        "score_map_fontsize": 13,
         "score_map_projection":  Robinson(),
         "score_map_colorbar_position": "bottom",
         "score_map_clevs": {

@@ -22,7 +22,9 @@ By default station indices follow south-to-north order. Set
 order; IDs must be nonempty and unique, and every plotted station must appear.
 Extra stations are ignored. Each reference-map PDF has a corresponding `.stations.csv` file
 mapping the zero-based indices to station IDs. Missing scores leave gaps in
-the lines.
+the lines. Station-index panels clip their displayed values to configurable limits:
+RMSE uses 0–1 m, while signed differences and signed scores use −1–1 by default.
+Override them with `score_line_limits`, using keys such as `rmse` or `rmse_diff`.
 Existing nonempty per-station plots are reused by default; scores and summary
 maps are recalculated. Set `overwrite_station_plots` to `True` when inputs,
 models or plotting settings change, or use a new output directory. Empty files

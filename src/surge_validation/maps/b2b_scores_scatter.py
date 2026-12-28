@@ -9,6 +9,7 @@ import cartopy
 import pandas as pd
 import numpy as np
 import matplotlib as mpl
+import matplotlib.text
 from matplotlib.backends.backend_agg import RendererAgg
 from matplotlib.colors import BoundaryNorm
 from matplotlib.gridspec import GridSpec
@@ -29,6 +30,24 @@ logger.setLevel(logging.INFO)
 
 SCORE_IDS = ["gamma2", "sigma", "rmse", "mePmO"]
 
+# shared marker/basemap styling for every score map: larger translucent points
+# so stacked stations stay visible, over gray land instead of coastlines
+SCORE_MAP_MARKER_SIZE = 15
+SCORE_MAP_ALPHA = 0.7
+SCORE_MAP_LAND_COLOR = "#d9d9d9"
+SCORE_MAP_EDGE_COLOR = "none"
+# maps are written as raster now, so the figure dpi is what decides their sharpness
+SCORE_MAP_DPI = 150
+# the score maps are up to 30 inches wide, where the 10 pt defaults read as tiny
+SCORE_MAP_FONT_SIZE = 15
+# matplotlib ignores fontweight inside mathtext, so the score values stay
+# regular; the labels, which matter more, all go bold
+SCORE_MAP_FONT_WEIGHT = "bold"
+SCORE_MAP_ABS_COLORMAP = "Oranges"
+SCORE_MAP_DIFF_COLORMAP = "seismic"
+# ME(P-O) is signed, so its absolute panels need a diverging ramp as well
+SCORE_MAP_COLORMAPS = {"mePmO": "bwr"}
+
 
 SCORE_LABELS = {
     "gamma2": r"\gamma^2",
@@ -47,6 +66,54 @@ SCORE_UNITS = {
     "annual_min": r"m",
     "annual_max": r"m",
 }
+
+
+SCORE_LINE_LIMITS = {
+    "rmse": (0.0, 1.0),
+    "gamma2": (-1.0, 1.0),
+    "sigma": (-1.0, 1.0),
+    "mePmO": (-1.0, 1.0),
+    "annual_min": (-1.0, 1.0),
+    "annual_max": (-1.0, 1.0),
+}
+
+
+def _score_line_limits(score_id, plot_params, is_difference):
+    key = f"{score_id}_diff" if is_difference else score_id
+    configured_limits = plot_params.get("score_line_limits", {})
+    if key in configured_limits:
+        return configured_limits[key]
+    if is_difference:
+        return configured_limits.get(f"{score_id}_diff", SCORE_LINE_LIMITS.get(score_id))
+    absolute_limits = SCORE_LINE_LIMITS.get(score_id)
+    if absolute_limits is None:
+        return None
+    lower, upper = absolute_limits
+    return configured_limits.get(score_id, (min(0.0, lower), max(0.0, upper)))
+
+
+def _add_map_land(ax, plot_params):
+    """Fill the landmasses instead of drawing coastlines and lake outlines.
+
+    Gray land keeps coastal markers readable and leaves no black outline to
+    compete with them; ``score_map_land_color`` overrides the shade.
+    """
+    ax.add_feature(cartopy.feature.NaturalEarthFeature(
+        "physical", "land", "10m",
+        facecolor=plot_params.get("score_map_land_color", SCORE_MAP_LAND_COLOR),
+        edgecolor="none"))
+
+
+def _score_scatter_kwargs(plot_params):
+    """Marker kwargs shared by the score maps and the best-model map."""
+    return {
+        "edgecolors": plot_params.get("score_map_edge_color", SCORE_MAP_EDGE_COLOR),
+        "linewidths": plot_params.get("score_map_edge_width", 0.0),
+        # translucent markers show where several stations share a pixel, which
+        # an outline alone would hide
+        "alpha": plot_params.get("score_map_alpha", SCORE_MAP_ALPHA),
+        "s": plot_params.get("score_map_marker_size", SCORE_MAP_MARKER_SIZE),
+    }
 
 
 def get_stid_to_coord_mapping(data_path) -> pd.DataFrame:
@@ -98,6 +165,46 @@ def _map_title_label(label, prefix="", suffix=""):
     return f"{prefix}{label}{suffix}"
 
 
+def _scale_map_fonts(fig, plot_params):
+    """Enlarge and bolden the text of a map figure.
+
+    The score maps run to 30 inches wide, where matplotlib's 10 pt defaults are
+    too small to read; ``score_map_fontsize`` was accepted but never applied.
+    Bold costs no horizontal room, unlike size, which ``_fit_map_titles`` and
+    ``_fit_legends`` then have to claw back.
+    """
+    scale = plot_params.get("score_map_fontsize", SCORE_MAP_FONT_SIZE) / mpl.rcParams["font.size"]
+    weight = plot_params.get("score_map_font_weight", SCORE_MAP_FONT_WEIGHT)
+    for text in fig.findobj(matplotlib.text.Text):
+        if scale != 1:
+            text.set_fontsize(text.get_fontsize() * scale)
+        if weight:
+            text.set_fontweight(weight)
+
+
+def _map_colormap(score_id, is_difference):
+    """Diverging ramp for signed scores, sequential one for magnitudes."""
+    if is_difference:
+        return SCORE_MAP_DIFF_COLORMAP
+    return SCORE_MAP_COLORMAPS.get(score_id, SCORE_MAP_ABS_COLORMAP)
+
+
+def _is_diverging(score_id, is_difference):
+    return is_difference or score_id in SCORE_MAP_COLORMAPS
+
+
+def _clevs_for(score_id, clevs, is_difference):
+    """Colour levels for a panel, centred on zero whenever the ramp diverges.
+
+    ``score_clevs["mePmO"]`` runs from -0.255 to +0.245, which would give a
+    slightly wider blue half than red half for the same magnitude.
+    """
+    if not _is_diverging(score_id, is_difference):
+        return clevs
+    limit = max(abs(float(clevs[0])), abs(float(clevs[-1])))
+    return np.linspace(-limit, limit, len(clevs))
+
+
 def _fit_map_titles(fig, axes):
     renderer = RendererAgg(int(fig.bbox.width), int(fig.bbox.height), fig.dpi)
     for ax in axes:
@@ -108,6 +215,33 @@ def _fit_map_titles(fig, axes):
         available_width = 1.8 * min(center - left, right - center)
         if title_box.width > available_width > 0:
             ax.title.set_fontsize(ax.title.get_fontsize() * available_width / title_box.width)
+
+
+def _fit_legends(fig, legend_axes, min_fontsize=6.0):
+    """Shrink legends that are wider than the axes reserved for them.
+
+    ``bbox_inches="tight"`` grows the canvas but never moves artists, so a legend
+    that overflows its column is painted over by the neighbouring panel. Long
+    model names would otherwise silently swallow the map or the pie.
+    """
+    renderer = RendererAgg(int(fig.bbox.width), int(fig.bbox.height), fig.dpi)
+    for ax in legend_axes:
+        legend = ax.get_legend()
+        if legend is None or not legend.get_texts():
+            continue
+        cell = ax.get_subplotspec().get_position(fig)
+        available = (cell.x1 - cell.x0) * fig.bbox.width
+        for _ in range(10):
+            width = legend.get_window_extent(renderer).width
+            if not np.isfinite(width) or width <= available:
+                break
+            scale = available / width
+            for text in legend.texts:
+                text.set_fontsize(max(text.get_fontsize() * scale, min_fontsize))
+        if legend.get_window_extent(renderer).width > available:
+            warnings.warn(f"The legend of {type(ax).__name__} needs more than "
+                          f"{available:.0f} px even at {min_fontsize:g} pt; widen its column "
+                          f"or shorten the labels")
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
@@ -180,7 +314,7 @@ def plot_score_maps(station_to_scores,
     else:
         figsize = plot_params["score_map_figsize"]
 
-    dpi = plot_params.get("score_map_dpi", 96)
+    dpi = plot_params.get("score_map_dpi", SCORE_MAP_DPI)
 
     fig = plt.figure(figsize=figsize, dpi=dpi)
     map_axes = []
@@ -244,14 +378,18 @@ def plot_score_maps(station_to_scores,
             ax = fig.add_subplot(gs[i, j], projection=projection)
             map_axes.append(ax)
 
-            extend = "max"
             if j < len(mod_labels):
-                clevs = score_clevs[score_id]
-                cmap = mpl.colormaps.get_cmap("Oranges").resampled(len(clevs) - 1)
+                clevs = _clevs_for(score_id, score_clevs[score_id], is_difference=False)
+                cmap = mpl.colormaps.get_cmap(
+                    _map_colormap(score_id, is_difference=False)).resampled(len(clevs) - 1)
+                # a zero-centred scale can be exceeded either side of zero, so
+                # both ends need an arrow; a magnitude only needs the top one
+                extend = "both" if clevs[0] < 0 else "max"
             else:
                 extend = "both"
-                clevs = score_clevs[f"{score_id}_diff"]
-                cmap = mpl.colormaps.get_cmap("seismic").resampled(len(clevs) - 1)
+                clevs = _clevs_for(score_id, score_clevs[f"{score_id}_diff"], is_difference=True)
+                cmap = mpl.colormaps.get_cmap(
+                    SCORE_MAP_DIFF_COLORMAP).resampled(len(clevs) - 1)
 
             norm = BoundaryNorm(clevs, cmap.N)
 
@@ -260,13 +398,10 @@ def plot_score_maps(station_to_scores,
             img = ax.scatter(coords_x, coords_y, c=vals,
                              cmap=cmap,
                              norm=norm,
-                             edgecolors="k",
-                             linewidths=0.3,
-                             s=plot_params.get("score_map_marker_size", None),
+                             **_score_scatter_kwargs(plot_params),
                              zorder=10)
 
-            # create an axes on the right side of ax. The width of cax will be 5%
-            # of ax and the padding between cax and ax will be fixed at 0.05 inch.
+            # an axes on the right side of ax, 5% of its width, 0.05 inch away
             divider = make_axes_locatable(ax)
             cb_position = plot_params.get("score_map_colorbar_position", "right")
             cax = divider.append_axes(cb_position,
@@ -276,8 +411,10 @@ def plot_score_maps(station_to_scores,
 
             orientation = "horizontal" if cb_position in ["top", "bottom"] else "vertical"
 
+            # every panel carries its own scale, so nobody has to guess which
+            # column a colorbar belongs to
             cb = plt.colorbar(img, cax=cax, extend=extend, orientation=orientation)
-            cb.ax.set_visible(j > 0 or only_one_model_label)
+
             if j == len(mod_labels):
 
                 ax.text(1.02, 1, fr"$\Delta_{{\rm min}}$={vals.min():.2e}" + "\n" + fr"$\Delta_{{\rm max}}$={vals.max():.2e}", 
@@ -311,13 +448,7 @@ def plot_score_maps(station_to_scores,
 
             cax.tick_params(axis="x", rotation=45)
 
-            ax.coastlines(resolution="10m", linewidth=0.05)
-            lakes = cartopy.feature.NaturalEarthFeature(
-                "physical", "lakes", "10m",
-                edgecolor="k",
-                facecolor="none"
-            )
-            ax.add_feature(lakes, linewidth=0.05)
+            _add_map_land(ax, plot_params)
 
             # set pannel titles
             if j < len(mod_labels):
@@ -352,11 +483,12 @@ def plot_score_maps(station_to_scores,
                 logger.info(f"There is only 1 unique model label ({mod_label}), only plotting its scores.")
                 break
 
+    _scale_map_fonts(fig, plot_params)
     _fit_map_titles(fig, map_axes)
-    img = img_dir / f"map_scores{map_label}_{'-'.join(score_ids)}.pdf"
+    img = img_dir / f"map_scores{map_label}_{'-'.join(score_ids)}.png"
     
     # fig.tight_layout()
-    fig.savefig(img, bbox_inches="tight", transparent=True)
+    fig.savefig(img, bbox_inches="tight", facecolor="white", transparent=False)
     plt.close(fig)
 
 
@@ -447,7 +579,7 @@ def plot_score_maps_vs_ref(station_to_scores,
         figsize = (6 * len(column_labels), 3 * len(score_ids) + 1)
 
     figsize = (figsize[0], figsize[1] + 2.5 * len(score_ids))
-    fig = plt.figure(figsize=figsize, dpi=plot_params.get("score_map_dpi", 96))
+    fig = plt.figure(figsize=figsize, dpi=plot_params.get("score_map_dpi", SCORE_MAP_DPI))
     gs = GridSpec(2 * len(score_ids), len(column_labels),
                   height_ratios=[ratio for _ in score_ids for ratio in (1, 0.7)],
                   hspace=0.55, wspace=0.2)
@@ -464,12 +596,15 @@ def plot_score_maps_vs_ref(station_to_scores,
             val_mean = np.average(vals[valid], weights=counts[valid]) if valid.any() else np.nan
 
             if is_ref:
-                clevs = ref_clevs[score_id]
-                cmap = mpl.colormaps.get_cmap("Oranges").resampled(len(clevs) - 1)
-                extend = "max"
+                clevs = _clevs_for(score_id, ref_clevs[score_id], is_difference=False)
+                cmap = mpl.colormaps.get_cmap(
+                    _map_colormap(score_id, is_difference=False)).resampled(len(clevs) - 1)
+                # a zero-centred scale can be exceeded either side of zero
+                extend = "both" if clevs[0] < 0 else "max"
             else:
-                clevs = score_clevs[f"{score_id}_diff"]
-                cmap = mpl.colormaps.get_cmap("seismic").resampled(len(clevs) - 1)
+                clevs = _clevs_for(score_id, score_clevs[f"{score_id}_diff"], is_difference=True)
+                cmap = mpl.colormaps.get_cmap(
+                    SCORE_MAP_DIFF_COLORMAP).resampled(len(clevs) - 1)
                 extend = "both"
 
             ax = fig.add_subplot(gs[2 * i, j], projection=projection)
@@ -479,9 +614,7 @@ def plot_score_maps_vs_ref(station_to_scores,
                              c=vals[finite],
                              cmap=cmap,
                              norm=BoundaryNorm(clevs, cmap.N),
-                             edgecolors="k",
-                             linewidths=0.3,
-                             s=plot_params.get("score_map_marker_size", None),
+                             **_score_scatter_kwargs(plot_params),
                              zorder=10)
 
             cb_position = plot_params.get("score_map_colorbar_position", "right")
@@ -493,11 +626,11 @@ def plot_score_maps_vs_ref(station_to_scores,
             cb.set_label(f"({SCORE_UNITS[score_id]})")
             cax.tick_params(axis="x", rotation=45)
 
-            ax.coastlines(resolution="10m", linewidth=0.05)
-            ax.add_feature(cartopy.feature.NaturalEarthFeature(
-                "physical", "lakes", "10m", edgecolor="k", facecolor="none"), linewidth=0.05)
+            _add_map_land(ax, plot_params)
 
-            title = fr"$\overline{{{SCORE_LABELS[score_id]}}} = {val_mean:.3e}$"
+            # the difference panels plot label - ref, so say so in the title
+            delta = "" if is_ref else r"\Delta "
+            title = fr"$\overline{{{delta}{SCORE_LABELS[score_id]}}} = {val_mean:.3e}$"
             if i == 0:
                 label_title = (_map_title_label(lbl, prefix="ref=") if is_ref else
                                _map_title_label(lbl, suffix="-ref"))
@@ -516,22 +649,82 @@ def plot_score_maps_vs_ref(station_to_scores,
             differences = (get_vals(lbl, score_id) - ref_vals)[line_order]
             differences[~np.isfinite(differences)] = np.nan
             line_ax.plot(np.arange(len(line_stids)), differences, label=lbl,
-                         color=model_colors[lbl], linewidth=1)
+                         color=model_colors[lbl],
+                         linewidth=plot_params.get("score_line_width", 1),
+                         alpha=plot_params.get("score_line_alpha", SCORE_MAP_ALPHA))
         line_ax.axhline(0, color="black", linewidth=0.7)
         line_ax.set_xlabel("Station index (0-based)")
         line_ax.set_ylabel(fr"$\Delta {SCORE_LABELS[score_id]}$ ({SCORE_UNITS[score_id]})")
+        line_limits = _score_line_limits(score_id, plot_params, is_difference=True)
+        if line_limits is not None:
+            line_ax.set_ylim(*line_limits)
         line_ax.grid(True, alpha=0.3)
         if other_labels:
             handles, labels = line_ax.get_legend_handles_labels()
             legend_ax.legend(handles, labels, loc="center left")
 
+    _scale_map_fonts(fig, plot_params)
     _fit_map_titles(fig, map_axes)
 
-    out_file = img_dir / f"map_scores_vs_ref{map_label}_{'-'.join(score_ids)}.pdf"
+    out_file = img_dir / f"map_scores_vs_ref{map_label}_{'-'.join(score_ids)}.png"
     fig.savefig(out_file, bbox_inches="tight", facecolor="white", transparent=False)
     plt.close(fig)
     pd.DataFrame({"station_index": np.arange(len(line_stids)), "station_id": line_stids}).to_csv(
         out_file.with_suffix(".stations.csv"), index=False)
+
+
+def _log_scale_for(values, override=None):
+    """Log scale only when every plotted value is strictly positive.
+
+    RMSE and sigma never are, so their station profiles get a log axis; gamma2
+    and ME(P-O) do go negative, and a log axis would drop those points silently.
+    """
+    if override is not None:
+        return bool(override)
+    finite = np.asarray(values, dtype=float)
+    finite = finite[np.isfinite(finite)]
+    return bool(finite.size) and bool(np.all(finite > 0))
+
+
+def _plot_best_model_line_panel(fig, line_grid, station_ids, station_to_scores, mod_labels,
+                                colors, score_id, panel_params, plot_params):
+    """Add a per-station panel with every model's score, in the map's station order.
+
+    Opt-in through ``plot_params["best_model_line_panel"]`` so the other score
+    maps keep their current layout until the layout is settled. The model legend
+    lives in its own row above the panel so it cannot cover the curves.
+    """
+    legend_ax = fig.add_subplot(line_grid[0, 0])
+    legend_ax.axis("off")
+    legend_ax.set_title(panel_params.get("title", fr"{SCORE_LABELS[score_id]} by station"))
+    line_ax = fig.add_subplot(line_grid[1, 0])
+    stids = list(station_ids)
+    values_per_model = []
+    for index, label in enumerate(mod_labels):
+        values = np.array([station_to_scores[stid].get(label, {}).get(score_id, np.nan)
+                           for stid in stids], dtype=float)
+        values_per_model.append(values)
+        line_ax.plot(np.arange(len(stids)), values, label=label,
+                     color=colors[index], linewidth=panel_params.get("linewidth", 1),
+                     alpha=panel_params.get("alpha", 0.7))
+    line_ax.set_xlabel("Station index (0-based)")
+    line_ax.set_ylabel(fr"{SCORE_LABELS[score_id]} ({SCORE_UNITS[score_id]})")
+    line_ax.grid(True, alpha=0.3)
+    # RMSE spans two orders of magnitude across stations, so a linear axis
+    # crushes the bulk of them into the bottom eighth of the panel and clips
+    # the worst ones at the ylim
+    if _log_scale_for(values_per_model, panel_params.get("log_scale")):
+        line_ax.set_yscale("log")
+    else:
+        line_limits = _score_line_limits(score_id, plot_params, is_difference=False)
+        if line_limits is not None:
+            line_ax.set_ylim(*line_limits)
+    handles, labels = line_ax.get_legend_handles_labels()
+    legend_ax.legend(handles, labels, loc="center",
+                     ncol=panel_params.get("legend_columns", len(mod_labels)),
+                     frameon=panel_params.get("legend_frameon", False),
+                     fontsize=panel_params.get("legend_fontsize", None))
+    return [legend_ax]
 
 
 def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Path,
@@ -541,6 +734,9 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
     Stations where the best and second-best scores are within 2% of the best score
     are grouped as "No clear best". Stations without coordinates or any finite
     score for the metric are excluded from both the map and its percentages.
+
+    Set ``plot_params["best_model_line_panel"]`` to add a per-station panel below
+    the pie and the map with every model's score (see ``_plot_best_model_line_panel``).
     """
     if plot_params is None:
         plot_params = {}
@@ -612,10 +808,37 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
         winners = np.asarray(winners)
         counts = np.bincount(winners, minlength=len(category_labels))
         present = np.flatnonzero(counts)
-        fig = plt.figure(figsize=(13, 6), dpi=plot_params.get("score_map_dpi", 96))
+        line_panel = plot_params.get("best_model_line_panel")
+        if isinstance(line_panel, bool):
+            line_panel = {} if line_panel else None
+        if line_panel is not None:
+            line_panel = dict(line_panel)
+        fig = plt.figure(figsize=plot_params.get(
+            "best_model_figsize", (13, 7) if line_panel is not None else (13, 6)),
+            dpi=plot_params.get("score_map_dpi", SCORE_MAP_DPI))
         try:
-            gs = fig.add_gridspec(1, 2, width_ratios=(1, 2.5), wspace=0.15)
-            pie_ax = fig.add_subplot(gs[0, 0])
+            if line_panel is None:
+                gs = fig.add_gridspec(1, 2, width_ratios=(1, 2.5), wspace=0.15)
+                pie_ax = fig.add_subplot(gs[0, 0])
+                pie_legend_ax = None
+                map_ax = fig.add_subplot(gs[0, 1], projection=projection)
+                line_grid = None
+            else:
+                # the pie legend sits in a strip of its own below the pie and the
+                # panel legend above the panel, so neither is painted over by a
+                # neighbouring axes (bbox_inches="tight" grows the canvas only)
+                gs = fig.add_gridspec(2, 2, width_ratios=line_panel.get(
+                    "width_ratios", (1, 2.2)),
+                    height_ratios=(1, line_panel.get("height_ratio", 0.6)),
+                    wspace=0.15, hspace=line_panel.get("hspace", 0.25))
+                pie_grid = gs[0, 0].subgridspec(2, 1, height_ratios=line_panel.get(
+                    "pie_height_ratios", (1.6, 1)), hspace=0.1)
+                pie_ax = fig.add_subplot(pie_grid[0, 0])
+                pie_legend_ax = fig.add_subplot(pie_grid[1, 0])
+                pie_legend_ax.axis("off")
+                map_ax = fig.add_subplot(gs[0, 1], projection=projection)
+                line_grid = gs[1, :].subgridspec(2, 1, height_ratios=line_panel.get(
+                    "line_height_ratios", (0.3, 1)), hspace=0.1)
             pie_ax.pie(counts[present], colors=[colors[i] for i in present], startangle=90)
             handles = [
                 mpl.patches.Patch(color=colors[i],
@@ -626,22 +849,29 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
                 handles.append(mpl.patches.Patch(
                     color=colors[-1],
                     label=f"No clear best ({counts[-1]}, {100 * counts[-1] / len(winners):.1f}%)"))
-            pie_ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.05))
+            if pie_legend_ax is None:
+                pie_ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.05))
+            else:
+                pie_legend_ax.legend(handles=handles, loc="center", frameon=False,
+                                     fontsize=line_panel.get("legend_fontsize", None))
             pie_ax.set_title(f"Best model at {len(winners)} stations")
 
-            map_ax = fig.add_subplot(gs[0, 1], projection=projection)
             map_ax.set_global()
-            map_ax.coastlines(resolution="10m", linewidth=0.05)
-            map_ax.add_feature(cartopy.feature.NaturalEarthFeature(
-                "physical", "lakes", "10m", edgecolor="k", facecolor="none"), linewidth=0.05)
+            _add_map_land(map_ax, plot_params)
             points = station_info.loc[station_ids]
             map_ax.scatter(points[io_manager.LON_COL_NAME], points[io_manager.LAT_COL_NAME],
                            c=[colors[i] for i in winners], transform=ccrs.PlateCarree(),
-                           edgecolors="k", linewidths=0.3,
-                           s=plot_params.get("score_map_marker_size", None), zorder=10)
+                           **_score_scatter_kwargs(plot_params), zorder=10)
             map_ax.set_title(fr"Lowest ${SCORE_LABELS[score_id]}$")
-            fig.savefig(img_dir / f"map_best_model_{score_id}.pdf",
-                        bbox_inches="tight", transparent=True)
+            legend_axes = [] if pie_legend_ax is None else [pie_legend_ax]
+            if line_grid is not None:
+                legend_axes += _plot_best_model_line_panel(
+                    fig, line_grid, station_ids, station_to_scores,
+                    mod_labels, colors, score_id, line_panel, plot_params)
+            _scale_map_fonts(fig, plot_params)
+            _fit_legends(fig, legend_axes)
+            fig.savefig(img_dir / f"map_best_model_{score_id}.png",
+                        bbox_inches="tight", facecolor="white", transparent=False)
         finally:
             plt.close(fig)
 

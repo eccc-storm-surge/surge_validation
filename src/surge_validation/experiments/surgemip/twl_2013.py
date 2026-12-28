@@ -53,7 +53,7 @@ def fc(station_dict=default_params.station_dict,
     }
 
     # b2b_split_seasons = {
-    #     f"{t:%b}": (t.month, ) for t in pd.date_range(st_date, en_date, freq="m")
+    #     f"{t:%b}": (t.month, ) for t in pd.date_range(st_date, en_date, freq="ME")
     # }
     b2b_split_seasons = {}
 
@@ -64,9 +64,7 @@ def fc(station_dict=default_params.station_dict,
         "do_b2b_timeseries": True,
         "b2b_split_seasons": b2b_split_seasons,
         "score_map_figsize": (20, 10),
-        "score_map_marker_size": 7.5,
         "score_map_colorbar_fraction": "8%",
-        "score_map_fontsize": 13,
         "score_map_projection":  Robinson(),
         "score_map_colorbar_position": "bottom",
         "plot_spectra": True,

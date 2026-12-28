@@ -13,7 +13,6 @@ from surge_validation.misc.scheduling import get_process_pool_executor
 from surge_validation.utils import log_utils
 from surge_validation.utils.io_utils import cleanup
 from surge_validation.utils.strutils import stname_to_fname2
-from resample.bootstrap import confidence_interval
 import pandas as pd
 from functools import partial
 
@@ -106,7 +105,10 @@ def prob_calc(s, rank_method="first", bins=None, bin_index=0):
 
 
 def calculate_rank_ci(s, nbootstrap=100, conf_level=0.9, ci_method="bca", bins=None, rank_method="first"):
-    
+    # imported here so that merely importing this module (and therefore the
+    # experiment base) does not require the optional bootstrap dependency
+    from resample.bootstrap import confidence_interval
+
     result = []
     for bin_index, bin in enumerate(bins):
         __prob_calc = partial(prob_calc, bins=bins, rank_method=rank_method, bin_index=bin_index)

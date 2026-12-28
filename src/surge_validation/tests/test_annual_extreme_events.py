@@ -229,8 +229,8 @@ def test_annual_maps_use_reference_differences_and_available_scores(tmp_path, mo
     assert "2.333e+00" in titles[0]
     assert "5.000e-01" in titles[1]
     assert pies == [[2, 1, 1]]
-    assert (tmp_path / "map_scores_vs_ref_annual_max.pdf").is_file()
-    assert (tmp_path / "map_best_model_annual_max.pdf").is_file()
+    assert (tmp_path / "map_scores_vs_ref_annual_max.png").is_file()
+    assert (tmp_path / "map_best_model_annual_max.png").is_file()
 
 
 def test_annual_maps_without_reference_still_plot_best_model(tmp_path, monkeypatch):
@@ -242,7 +242,7 @@ def test_annual_maps_without_reference_still_plot_best_model(tmp_path, monkeypat
         extremes.plot_annual_extreme_maps(
             {"s": {"A": {2020: {"max": 0.}}}}, ["A"], {"A": "a"}, tmp_path,
             {"b2b_annual_extremes": {"extreme_types": ["max"]}})
-    assert (tmp_path / "map_best_model_annual_max.pdf").is_file()
+    assert (tmp_path / "map_best_model_annual_max.png").is_file()
     assert not list(tmp_path.glob("map_scores_vs_ref*"))
 
 
@@ -255,14 +255,14 @@ def test_annual_maps_handle_zero_and_missing_reference(tmp_path, monkeypatch):
     extremes.plot_annual_extreme_maps(
         {"s": {"A": {2020: {"max": 0.}}, "B": {2020: {"max": 0.}}}},
         ["A", "B"], {"A": "a", "B": "b"}, tmp_path, options)
-    assert (tmp_path / "map_scores_vs_ref_annual_max.pdf").is_file()
+    assert (tmp_path / "map_scores_vs_ref_annual_max.png").is_file()
     missing_dir = tmp_path / "missing"
     with pytest.warns(UserWarning, match="No finite reference"):
         extremes.plot_annual_extreme_maps(
             {"s": {"B": {2020: {"max": 1.}}}}, ["A", "B"],
             {"A": "a", "B": "b"}, missing_dir, options)
-    assert not (missing_dir / "map_scores_vs_ref_annual_max.pdf").exists()
-    assert (missing_dir / "map_best_model_annual_max.pdf").is_file()
+    assert not (missing_dir / "map_scores_vs_ref_annual_max.png").exists()
+    assert (missing_dir / "map_best_model_annual_max.png").is_file()
 
 
 def test_annual_map_handles_no_paired_scores(tmp_path, monkeypatch):
@@ -276,8 +276,8 @@ def test_annual_map_handles_no_paired_scores(tmp_path, monkeypatch):
              "b": {"B": {2020: {"max": 1.}}}},
             ["A", "B"], {"A": "a", "B": "b"}, tmp_path,
             {"b2b_ref_label": "A", "b2b_annual_extremes": {"extreme_types": ["max"]}})
-    assert (tmp_path / "map_scores_vs_ref_annual_max.pdf").is_file()
-    assert (tmp_path / "map_best_model_annual_max.pdf").is_file()
+    assert (tmp_path / "map_scores_vs_ref_annual_max.png").is_file()
+    assert (tmp_path / "map_best_model_annual_max.png").is_file()
 
 
 def test_comparison_collects_annual_data_without_changing_return_shape(tmp_path, monkeypatch):
