@@ -725,12 +725,16 @@ def _plot_best_model_line_panel(fig, line_grid, station_ids, station_to_scores, 
     """Add a per-station panel with every model's score, in the map's station order.
 
     Opt-in through ``plot_params["best_model_line_panel"]`` so the other score
-    maps keep their current layout until the layout is settled. The model legend
-    lives in its own row above the panel so it cannot cover the curves.
+    maps keep their current layout until the layout is settled.
+
+    No legend of its own: the pie legend above already pairs every model with
+    its colour, and a second legend for seven models needed twice the width
+    available, which dragged the whole figure down to 6 pt. The title row is
+    kept so the panel still says what it plots.
     """
-    legend_ax = fig.add_subplot(line_grid[0, 0])
-    legend_ax.axis("off")
-    legend_ax.set_title(panel_params.get("title", fr"${SCORE_LABELS[score_id]}$ by station"))
+    title_ax = fig.add_subplot(line_grid[0, 0])
+    title_ax.axis("off")
+    title_ax.set_title(panel_params.get("title", fr"${SCORE_LABELS[score_id]}$ by station"))
     line_ax = fig.add_subplot(line_grid[1, 0])
     stids = list(station_ids)
     values_per_model = []
@@ -753,14 +757,7 @@ def _plot_best_model_line_panel(fig, line_grid, station_ids, station_to_scores, 
         line_limits = _score_line_limits(score_id, plot_params, is_difference=False)
         if line_limits is not None:
             line_ax.set_ylim(*line_limits)
-    handles, labels = line_ax.get_legend_handles_labels()
-    legend_ax.legend(_thicker_legend_handles(
-        handles, panel_params.get("legend_linewidth", SCORE_LEGEND_LINEWIDTH)),
-        labels, loc="center",
-                     ncol=panel_params.get("legend_columns", len(mod_labels)),
-                     frameon=panel_params.get("legend_frameon", False),
-                     fontsize=panel_params.get("legend_fontsize", None))
-    return [legend_ax]
+    return [title_ax]
 
 
 def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Path,
@@ -888,7 +885,11 @@ def plot_best_model_maps(station_to_scores, mod_labels, data_paths, img_dir: Pat
             if pie_legend_ax is None:
                 pie_ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.05))
             else:
+                # more models than fit comfortably in one column: wrap rather
+                # than shrink, since this is the only legend in the figure
                 pie_legend_ax.legend(handles=handles, loc="center", frameon=False,
+                                     ncol=line_panel.get("legend_columns",
+                                                         2 if len(mod_labels) > 4 else 1),
                                      fontsize=line_panel.get("legend_fontsize", None))
             pie_ax.set_title(f"Best model at {len(winners)} stations")
 
