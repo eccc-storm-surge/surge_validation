@@ -87,8 +87,11 @@ def test_score_map_titles_fit_columns(tmp_path, monkeypatch):
         axes = [ax for ax in fig.axes if isinstance(ax, GeoAxes)]
         boxes = [ax.title.get_window_extent(renderer) for ax in axes[:len(labels) + 1]]
         assert all(not left.overlaps(right) for left, right in zip(boxes, boxes[1:]))
-        for label, ax in zip(labels, axes):
-            assert ax.get_title().startswith(label.replace(" (", "\n(", 1) + "\n")
+        for index, (label, ax) in enumerate(zip(labels, axes)):
+            # the first panel is the baseline the delta panel refers to
+            prefix = "ref=" if index == 0 else ""
+            assert ax.get_title().startswith(
+                prefix + label.replace(" (", "\n(", 1) + "\n")
         return original_savefig(fig, *args, **kwargs)
 
     monkeypatch.setattr(Figure, "savefig", check_titles)

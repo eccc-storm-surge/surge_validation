@@ -209,15 +209,34 @@ def _clevs_for(score_id, clevs, is_difference):
 
 
 def _fit_map_titles(fig, axes):
+    """Shrink map titles to fit their columns, at one size for the whole figure.
+
+    Each title was previously shrunk by its own overflow ratio, so a long model
+    name came out visibly smaller than a short one beside it and the row read
+    as though the figures had been assembled from two sources. Every title now
+    takes the smallest size any of them needed.
+    """
     renderer = RendererAgg(int(fig.bbox.width), int(fig.bbox.height), fig.dpi)
+    sizes = []
     for ax in axes:
-        title_box = ax.title.get_window_extent(renderer)
+        title = ax.title
+        if not title.get_text():
+            continue
+        title_box = title.get_window_extent(renderer)
         cell = ax.get_subplotspec().get_position(fig)
         left, right = fig.transFigure.transform([(cell.x0, 0), (cell.x1, 0)])[:, 0]
         center = (title_box.x0 + title_box.x1) / 2
         available_width = 1.8 * min(center - left, right - center)
+        size = title.get_fontsize()
         if title_box.width > available_width > 0:
-            ax.title.set_fontsize(ax.title.get_fontsize() * available_width / title_box.width)
+            size = size * available_width / title_box.width
+        sizes.append((title, size))
+
+    if not sizes:
+        return
+    common = min(size for _, size in sizes)
+    for title, _ in sizes:
+        title.set_fontsize(common)
 
 
 def _thicker_legend_handles(handles, linewidth):
@@ -484,14 +503,17 @@ def plot_score_maps(station_to_scores,
             # set pannel titles
             if j < len(mod_labels):
                 if i == 0:
-                    ax.set_title(_map_title_label(mod_label) + "\n" +
+                    # mark the baseline, so the delta panel's "ref" has an
+                    # antecedent; the other panels still name themselves, since
+                    # unlike the vs-ref figure they show absolute scores
+                    prefix = "ref=" if j == 0 else ""
+                    ax.set_title(prefix + _map_title_label(mod_label) + "\n" +
                                  fr"$\overline{{{SCORE_LABELS[score_id]}}} = {val_mean:.3e}$")
                 else:
                     ax.set_title(fr"$\overline{{{SCORE_LABELS[score_id]}}} = {val_mean:.3e}$")
             else:
                 if i == 0:
-                    ax.set_title(fr"$\Delta$[{_map_title_label(mod_labels[1])} -" +
-                                 f"\n{_map_title_label(mod_labels[0])}]")
+                    ax.set_title(fr"$\Delta$[{_map_title_label(mod_labels[1])} - ref]")
 
             bbox_props = dict(boxstyle="round", fc="w", ec="0.5", alpha=0.9)
 
